@@ -2,6 +2,16 @@
 
 What happens to a company's login service when one of its machines dies without warning?
 
+**[Open the website](https://neshhari.github.io/highly-available-kubernetes/)** to switch machines off in a 3D model,
+follow a login and read everything in order. It is the best way to see this project.
+
+<a href="https://neshhari.github.io/highly-available-kubernetes/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/website-dark.jpg">
+    <img src=".github/website-light.jpg" alt="The first page of the website: Switch off a server. People can still log in. Beside it, a 3D model of the eight machines.">
+  </picture>
+</a>
+
 A project by [Nesh Hari](https://github.com/NeshHari).
 
 This repository builds one on eight RHEL 10 machines, then kills them one at a time while people keep logging in. Ansible and
@@ -22,7 +32,7 @@ Bash do all of the building, testing and restoring.
 | Argo CD | Installs everything inside the cluster from [gitops](gitops), and undoes changes made by hand |
 | SeaweedFS | S3 storage for backups, on a machine outside the cluster |
 
-[How it works](docs/how-it-works.md) follows one login through all of them.
+[How it works](https://neshhari.github.io/highly-available-kubernetes/how-it-works/) follows one login through all of them.
 
 ## What happens when something dies
 
@@ -31,7 +41,7 @@ Bash do all of the building, testing and restoring.
 | A server with no special job | The other two carry on |
 | A directory server | The other one checks the passwords |
 | The active load balancer, or only HAProxy on it | The other one takes the shared address |
-| The server with the main database | Logins pause until another copy can [safely take over](docs/failures.md#why-the-database-waits) |
+| The server with the main database | Logins pause until another copy can [safely take over](https://neshhari.github.io/highly-available-kubernetes/failures/#why-the-database-waits) |
 | All three database copies | They are restored from the backup machine. The newest changes, not yet sent, are lost |
 
 Each of these was tested by really switching it off. No confirmed login or write was lost when a machine died.
@@ -54,23 +64,25 @@ putting `LAB_OS=rocky` before each command.
 ./lab failover lb database directory   # now break it
 ```
 
-[Run it yourself](docs/run-it.md) has the full steps, including the Git key that Argo CD needs.
+[Run it yourself](https://neshhari.github.io/highly-available-kubernetes/run-it/) has the full steps, including the Git key that Argo CD needs.
 
 ## Documentation
 
+These open on the website. The same pages are in the [docs](docs) folder.
+
 | Page | Read it for |
 |---|---|
-| [How it works](docs/how-it-works.md) | The machines, the path of a login, and how a change gets there |
-| [When something dies](docs/failures.md) | What takes over, and why the database waits |
-| [What broke](docs/lessons.md) | Ten problems the tests found |
-| [Security](docs/security.md) | Hardening, secrets, encryption, and what is still missing |
-| [Backups](docs/backups.md) | What is copied, how a restore works, what it loses |
-| [Without internet](docs/offline.md) | The signed file, and what replaces GitHub, registries and time servers |
-| [Run it yourself](docs/run-it.md) | Every step and command |
-| [Map of the code](docs/code.md) | Where to find things, and where to change them |
-| [Design decisions](docs/decisions.md) | Each choice, its reason and its price |
-| [Words used here](docs/glossary.md) | Plain explanations of the technical terms |
-| [Credits](docs/credits.md) | Whose work this stands on, and under which licences |
+| [How it works](https://neshhari.github.io/highly-available-kubernetes/how-it-works/) | The machines, the path of a login, and how a change gets there |
+| [When something dies](https://neshhari.github.io/highly-available-kubernetes/failures/) | What takes over, and why the database waits |
+| [What broke](https://neshhari.github.io/highly-available-kubernetes/lessons/) | Ten problems the tests found |
+| [Security](https://neshhari.github.io/highly-available-kubernetes/security/) | Hardening, secrets, encryption, and what is still missing |
+| [Backups](https://neshhari.github.io/highly-available-kubernetes/backups/) | What is copied, how a restore works, what it loses |
+| [Without internet](https://neshhari.github.io/highly-available-kubernetes/offline/) | The signed file, and what replaces GitHub, registries and time servers |
+| [Run it yourself](https://neshhari.github.io/highly-available-kubernetes/run-it/) | Every step and command |
+| [Map of the code](https://neshhari.github.io/highly-available-kubernetes/code/) | Where to find things, and where to change them |
+| [Design decisions](https://neshhari.github.io/highly-available-kubernetes/decisions/) | Each choice, its reason and its price |
+| [Words used here](https://neshhari.github.io/highly-available-kubernetes/glossary/) | Plain explanations of the technical terms |
+| [Credits](https://neshhari.github.io/highly-available-kubernetes/credits/) | Whose work this stands on, and under which licences |
 
 ## What this can't show
 
@@ -81,4 +93,4 @@ results as examples and not as guarantees. The raw times are in [tests/measureme
 ## Licence
 
 Copyright © 2026 Nesh Hari, under the [MIT licence](LICENSE). The fonts and icons have licences of their own, and so do RHEL and
-the programs that the scripts download, none of which are part of this repository. [Credits](docs/credits.md) lists them all.
+the programs that the scripts download, none of which are part of this repository. [Credits](https://neshhari.github.io/highly-available-kubernetes/credits/) lists them all.
