@@ -1,7 +1,9 @@
 # When something dies
 
-`./lab failover` kills a machine the way a power cut would: the virtual machine is stopped at once, with no chance to say
-goodbye. Meanwhile six clients on a surviving machine keep working, and write down every attempt:
+**Every confirmed login and write survived the single-machine tests.** New logins paused when the server running the
+PostgreSQL primary stopped. [Why the database waits](#why-the-database-waits)
+
+`./lab failover` stops a virtual machine without warning. Six clients on a surviving machine record each attempt.
 
 - One writes to the Kubernetes API
 - One looks up a name in the cluster's DNS
@@ -23,10 +25,7 @@ Afterwards, every login and every write that was confirmed is checked again, to 
 | The server leading etcd | The other two choose a new leader | Changes to Kubernetes pause briefly |
 | The server with the main database | A replica, once it is safe | Logins pause until then |
 
-No confirmed login or write was lost when a machine was killed. After each test, the machine came back and joined in again by
-itself.
-
-Killing the main database's server is the one that people really notice, so the rest of this page is mostly about that.
+After each restart, the machine rejoined the platform without manual changes.
 
 ## Why the database waits
 

@@ -4,7 +4,7 @@
 docs/pictures/draw.py           draw them again, after changing this file
 docs/pictures/draw.py LOGS      first read the login attempts again from the logs of ./lab failover
 
-Every colour is Catppuccin Latte, as on the website: blue is in charge, teal is a copy, yellow is waiting, red has stopped.
+Every colour is Catppuccin Latte or Mocha, as on the website: blue is in charge, teal is a copy, yellow is waiting, red has stopped.
 """
 
 import base64
@@ -50,6 +50,18 @@ def seconds(milliseconds):
     if milliseconds < 500:
         return "None"
     return f"{milliseconds / 1000:.1f} s" if milliseconds < 10000 else f"{milliseconds / 1000:.0f} s"
+
+
+# The embedding page sets color-scheme on the image. Attribute selectors keep
+# standalone drawings usable in viewers that only understand SVG attributes.
+MOCHA = {
+    FLOOR: "#11111B", EDGE: "#45475A", FACE: "#1E1E2E", INK: "#CDD6F4",
+    SOFT: "#BAC2DE", BLUE: "#89B4FA", PALE: "#313244", RED: "#F38BA8",
+    YELLOW: "#F9E2AF", TEAL: "#94E2D5", "#7287FD": "#B4BEFE",
+}
+DARK = "@media(prefers-color-scheme:dark){" + "".join(
+    f'[{prop}="{day}"]{{{prop}:{night}}}' for day, night in MOCHA.items() for prop in ("fill", "stroke")
+) + "}"
 
 
 class Picture:
@@ -148,7 +160,7 @@ class Picture:
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {self.height}" width="{W}" height="{self.height}"'
             f' role="img" aria-labelledby="t d" font-family="Atkinson, \'Helvetica Neue\', Arial, sans-serif">\n'
             f'<title id="t">{escape(self.title)}</title>\n<desc id="d">{escape(self.text)}</desc>\n'
-            f"<style>{faces}</style>\n<defs>{stripes}</defs>\n"
+            f"<style>{faces}{DARK if self.name != 'logins' else ''}</style>\n<defs>{stripes}</defs>\n"
             f'<rect width="{W}" height="{self.height}" rx="16" fill="{FLOOR}"/>\n' + "\n".join(self.parts) + "\n</svg>\n"
         )
 
@@ -380,8 +392,8 @@ def takeover():
     p.say(30, 46, "Waiting first, then work", 24, 600)
     for number, (icon, name, notes, fill, ink) in enumerate((
         ("server", "It stops", ["The main copy", "falls silent."], RED, WHITE),
-        ("loop", "Is it dead?", ["Kubernetes waits", "for it to answer."], "url(#stripes)", INK),
-        ("key", "Is it alone?", ["The replica waits", "for the old lock."], "url(#stripes)", INK),
+        ("loop", "Is it dead?", ["Kubernetes waits", "for it to answer."], "url(#stripes)", "#11111B"),
+        ("key", "Is it alone?", ["The replica waits", "for the old lock."], "url(#stripes)", "#11111B"),
         ("database", "It takes over", ["Now there is one", "main copy again."], BLUE, WHITE),
         ("person", "Logins work", ["Keycloak", "reconnects."], BLUE, WHITE),
     )):  # fmt: skip
@@ -507,9 +519,9 @@ def offline():
     p.cable([(462, 210), (566, 210)], YELLOW, width=6)
     p.box(342, 150, 124, 126, INK, r=12)
     p.box(342, 146, 124, 124, YELLOW, INK, 12)
-    p.icon(389, 160, "box", 30)
-    p.say(404, 216, "One file", 18.5, 600, anchor="middle")
-    p.say(404, 240, "1.6 GB, signed", 15, anchor="middle")
+    p.icon(389, 160, "box", 30, "#11111B")
+    p.say(404, 216, "One file", 18.5, 600, fill="#11111B", anchor="middle")
+    p.say(404, 240, "1.6 GB, signed", 15, fill="#11111B", anchor="middle")
     p.say(404, 306, ["Carried across", "by hand"], 15.5, 600, anchor="middle")
     for number, (name, note) in enumerate(
         (

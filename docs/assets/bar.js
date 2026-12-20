@@ -33,3 +33,26 @@ if (current) {
   list.addEventListener("focusout", home);
   addEventListener("resize", home);
 }
+
+// Keep diagrams in the reading column, with a full-size view for small screens.
+for (const drawing of document.querySelectorAll(".md-typeset p > img:not(#stage img)")) {
+  const link = document.createElement("a");
+  link.href = drawing.src;
+  link.className = "diagram-link";
+  link.textContent = "Open full diagram";
+  link.setAttribute("aria-label", "Open full diagram: " + drawing.alt);
+  drawing.after(link);
+}
+
+// Zensical mounts search in an open shadow root. Load its styles on first focus.
+document.addEventListener("focusin", event => {
+  const field = event.composedPath()[0];
+  if (!field.matches?.('input[name="search"]')) return;
+  const root = field.getRootNode();
+  if (!(root instanceof ShadowRoot) || root.querySelector("link[data-search-style]")) return;
+  const sheet = document.createElement("link");
+  sheet.rel = "stylesheet";
+  sheet.href = new URL("./search.css", import.meta.url);
+  sheet.dataset.searchStyle = "";
+  root.append(sheet);
+});

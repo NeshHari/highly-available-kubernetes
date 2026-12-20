@@ -53,6 +53,7 @@ licence.
 | [SCAP Security Guide](https://github.com/ComplianceAsCode/content) | The rules it scans for | BSD 3-Clause |
 | [uv](https://docs.astral.sh/uv/) | Installs the Python tools | Apache 2.0 or MIT |
 | [ShellCheck](https://www.shellcheck.net), [yamllint](https://github.com/adrienverge/yamllint), [ansible-lint](https://github.com/ansible/ansible-lint) | Find mistakes in the code | GPL 3.0 |
+| [Codex](https://openai.com/codex/), by OpenAI | Helped edit and test the website and README | Hosted service |
 | [Claude](https://claude.com), by Anthropic | An AI assistant that helped to write the code and these pages. Each commit it worked on says so | A paid service |
 
 ## Red Hat Enterprise Linux

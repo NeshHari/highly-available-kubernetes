@@ -17,7 +17,7 @@ const MACHINES = {
   cp3: { name: "Server 3", short: "3", layers: 4 },
   dc1: { name: "Directory 1", short: "1", layers: 1 },
   dc2: { name: "Directory 2", short: "2", layers: 1 },
-  backup: { name: "The backup machine", short: "", layers: 1 },
+  backup: { name: "The backup machine", short: "1", layers: 1 },
 };
 const [BALANCERS, SERVERS, DIRECTORIES] = [["lb1", "lb2"], ["cp1", "cp2", "cp3"], ["dc1", "dc2"]];
 const ROW = { cp1: [-3.1, 0], cp2: [0, 0], cp3: [3.1, 0] };
@@ -104,9 +104,9 @@ function start(stage) {
       every: 0.7,
       dot: login,
       small: {
-        turn: 0.42, tilt: 0.72, tray: [1.6, 4.9],
+        turn: 0.32, tilt: 0.76, tray: [1.6, 4.9],
         show: { lb1: [-3.5, -1.7], lb2: [-3.5, 1.7], cp1: [0, -3.2], cp2: [0, 0], cp3: [0, 3.2], dc1: [3.5, -3.2], dc2: [3.5, -0.4], backup: [3.6, 4.3] },
-        labels: [["Load balancers", -4.1, 3.55], ["Servers", 0, 5.8], ["Staff accounts", 3.6, 1.35], ["Backup", 3.6, 6]],
+        labels: [["Balancers", -4.6, 3.75], ["Servers", 0, 5.8], ["Directories", 4.1, 1.25], ["Backup", 3.6, 6]],
       },
     },
     front: {
@@ -216,10 +216,7 @@ function start(stage) {
   let view = "all";
   let small = false; // small pictures get a tighter arrangement, where a scene has one
   const scenery = (name = view) => ({ ...SCENES[name], ...(small ? SCENES[name].small : {}) });
-  let [from, to, part] = ["all", "all", 0]; // between which scenes the page is, and how far along
-  let invited = false; // whether the visitor has found out that machines can be switched off
-  let hop = 3;
-  let scene = {}; // what the running story remembers
+  let scene = {};
   let story = null;
   let paused = CALM.matches;
 
@@ -243,7 +240,6 @@ function start(stage) {
   }
   function toggle(id) {
     if (view !== "all") return;
-    invited = true;
     if (!off.delete(id)) off.add(id);
     dots = dots.filter((dot) => dot.failed && dot.over);
     handover = null;
@@ -252,10 +248,10 @@ function start(stage) {
     const spare = alive(BALANCERS)[0];
     let text = `${name} is back.`;
     if (!spare) text = "Both load balancers are off, so nobody can get in.";
-    else if (!majority()) text = "Only one server is left. It can’t be sure that it isn’t the one cut off, so logins stop.";
+    else if (!majority()) text = "Fewer than two servers are available. Logins stop.";
     else if (!alive(DIRECTORIES).length) text = "Both directories are off, so no staff password can be checked.";
     else if (off.has(front)) {
-      text = `${name} had the address.`;
+      text = `${machines[front].name} held the address.`;
       handover = { wait: 1.1, act: () => (front = spare), text: `${machines[spare].name} has the address now.` };
     } else if (off.has(main)) {
       const next = alive(SERVERS)[0];
@@ -267,16 +263,24 @@ function start(stage) {
         lb: `${name} was only listening. Nothing changes.`,
         cp: `${name} is off. The other two have everything they need.`,
         dc: `${name} is off. The other one has the same accounts.`,
-        ba: "Logins carry on, but a disaster now would be final.",
+        ba: "Logins continue. Backups and restores are unavailable.",
       }[id.slice(0, 2)];
     }
-    if (!handover) scene.waiting = false;
+    if (!off.has(main) || !majority()) scene.waiting = false;
     tell(text);
     if (handover && CALM.matches) passOn();
     settle();
   }
   function passOn() {
     handover.act();
+    if (off.has(main)) {
+      const next = alive(SERVERS)[0];
+      scene.waiting = true;
+      tell("The address has moved. The database is waiting for its lock to expire.");
+      handover = { wait: 3.2, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} now has the main database.` };
+      if (CALM.matches) return passOn();
+      return settle();
+    }
     tell(handover.text);
     handover = null;
     settle();
@@ -308,11 +312,12 @@ function start(stage) {
   function label() {
     const has = Boolean(SCENES[view].story);
     control.hidden = !has && !off.size;
-    control.textContent = has ? (CALM.matches ? "Next" : paused ? "Play" : "Pause") : "Switch everything on";
+    control.textContent = has ? (CALM.matches ? "Next" : paused ? "Play" : "Pause") : "Reset";
   }
   control.addEventListener("click", () => {
     if (!SCENES[view].story) {
       off.clear();
+      [front, main, dots] = ["lb1", "cp1", []];
       handover = null;
       scene.waiting = false;
       invite();
@@ -324,13 +329,18 @@ function start(stage) {
       wake();
     }
   });
-  const invite = () => tell("Each dot is a login. Choose a machine to switch it off.");
+  const invite = () => tell(CALM.matches ? "Select a machine to switch it off." : "Each dot is a login. Switch a machine off.");
 
   function open(name, now) {
     view = name;
     small = canvas.clientWidth < 620;
     const shown = scenery();
     stage.dataset.view = view;
+    words.setAttribute("aria-live", view === "all" ? "polite" : "off");
+    if (!now && !CALM.matches) {
+      names.getAnimations().forEach(animation => animation.cancel());
+      names.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 460, duration: 220, fill: "backwards" });
+    }
     [off, dots, scene, handover, paused] = [new Set(), [], { turn: 0 }, null, CALM.matches];
     [front, main, nextDot, asked] = ["lb1", "cp1", 0.5, 0];
     [lock.here.goal, lock.left.goal] = [0, 1];
@@ -392,29 +402,25 @@ function start(stage) {
     blend();
   }
 
-  // Where everything stands between two scenes. Scrolling moves it, so the model follows the hand.
+  // Give the springs one complete scene to settle on, even halfway through a scroll.
   function blend(now = false) {
-    const [a, b] = [scenery(from), scenery(to)];
-    const between = (test) => mix(test(a) ? 1 : 0, test(b) ? 1 : 0, part);
+    const shown = scenery();
     for (const [id, machine] of Object.entries(machines)) {
-      const [here, there] = [a.show[id], b.show[id]];
-      machine.here.goal = between((shown) => shown.show[id]);
-      machine.open.goal = off.has(id) ? 0 : between((shown) => shown.open?.includes(id));
+      const spot = shown.show[id];
+      machine.here.goal = Number(Boolean(spot));
+      machine.open.goal = Number(!off.has(id) && Boolean(shown.open?.includes(id)));
       machine.layers.forEach((layer, number) => {
-        layer.there.goal = between((shown) => shown.only === undefined || !SERVERS.includes(id) || number === shown.only);
+        layer.there.goal = Number(shown.only === undefined || !SERVERS.includes(id) || number === shown.only);
       });
-      const spot = here && there ? [mix(here[0], there[0], part), mix(here[1], there[1], part)] : (here ?? there);
       if (!spot) continue;
       if (now || machine.here.value < 0.03) [machine.x.value, machine.z.value, machine.x.speed, machine.z.speed] = [...spot, 0, 0];
       [machine.x.goal, machine.z.goal] = spot;
     }
-    tray.here.goal = between((shown) => shown.tray);
-    const [first, second] = [a.tray ?? b.tray, b.tray ?? a.tray];
-    if (first) [tray.wide.goal, tray.deep.goal] = [mix(first[0], second[0], part), mix(first[1], second[1], part)];
-    const [one, two] = [aim(from), aim(to)];
-    if (!one || !two) return;
-    for (const key of Object.keys(one)) {
-      const value = mix(one[key], two[key], part);
+    tray.here.goal = Number(Boolean(shown.tray));
+    if (shown.tray) [tray.wide.goal, tray.deep.goal] = shown.tray;
+    const target = aim(view);
+    if (!target) return;
+    for (const [key, value] of Object.entries(target)) {
       camera[key] ??= new Spring(value, 38, 12.4);
       camera[key].goal = value;
       if (now) [camera[key].value, camera[key].speed] = [value, 0];
@@ -456,7 +462,7 @@ function start(stage) {
       return [Math.min(...along), Math.max(...along)];
     };
     const [[left, rightmost], [low, high], [, close]] = [range(right), range(up), range(back)];
-    const [sides, ends] = NARROW.matches ? [34, 18] : [56, 34]; // room for names at the edges, in pixels
+    const [sides, ends] = NARROW.matches ? [34, height < 180 ? 12 : 18] : [56, height < 280 ? 20 : 34]; // room for names at the edges, in pixels
     const far = 4.2 * Math.max((rightmost - left) / 2 / (width / height) / (1 - (2 * sides) / width), (high - low) / 2 / (1 - (2 * ends) / height)) + close;
     const middle = [(left + rightmost) / 2, (low + high) / 2];
     const [x, y, z] = [0, 1, 2].map((i) => right[i] * middle[0] + up[i] * middle[1]);
@@ -464,9 +470,8 @@ function start(stage) {
     return aims.get(name);
   }
 
-  function place(dot, age) {
+  function place(dot, points, age) {
     if (age < 0) return null;
-    const points = dot.route.map((point) => point());
     let left = age * (dot.color === "work" ? 6.5 : 4.5);
     for (let i = 0; i < points.length - 1; i++) {
       const [a, b] = [points[i], points[i + 1]];
@@ -493,11 +498,12 @@ function start(stage) {
   let last = 0;
   let frame = 0;
   let visible = true;
+  let pictureWidth, pictureHeight;
   const put = (element, point, matrix, shown = true) => {
     element.style.visibility = shown ? "visible" : "hidden";
     if (!shown) return;
     const [x, y] = project(matrix, point);
-    element.style.transform = `translate(${(x * canvas.clientWidth).toFixed(1)}px, ${(y * canvas.clientHeight).toFixed(1)}px) translate(var(--x, -50%), var(--y, -50%))`;
+    element.style.transform = `translate(${(x * pictureWidth).toFixed(1)}px, ${(y * pictureHeight).toFixed(1)}px) translate(var(--x, -50%), var(--y, -50%))`;
   };
 
   function render(now) {
@@ -517,16 +523,12 @@ function start(stage) {
       }
       for (const dot of dots) dot.age += time;
     }
-    if (view === "all" && !invited && !CALM.matches && (hop -= time) <= 0) {
-      const list = Object.values(machines); // until someone presses one, a machine hops now and then
-      list[Math.floor(Math.random() * list.length)].lift.speed = 2.1;
-      hop = 2.6;
-    }
-
     const ratio = renderer.resize();
+    pictureWidth = canvas.clientWidth;
+    pictureHeight = canvas.clientHeight;
     const value = (key) => camera[key].value;
     const matrix = look({ target: [value("x"), value("y"), value("z")], turn: value("turn") + pull.value, tilt: value("tilt"), far: value("far") }, ratio);
-    const lists = { trays: [], solid: [], ground: [], raised: [] };
+    const lists = { trays: [], solid: [], trails: [], ground: [], raised: [] };
     const onTray = tray.here.value;
     if (onTray > 0.02) {
       const [w, d] = [tray.wide.value * onTray, tray.deep.value * onTray];
@@ -571,15 +573,16 @@ function start(stage) {
     }
 
     dots = dots.filter((dot) => {
-      if (place(dot, dot.age) === undefined) dot.over = (dot.over ?? 0) + time;
+      const points = dot.route.map(point => point());
+      if (place(dot, points, dot.age) === undefined) dot.over = (dot.over ?? 0) + time;
       const fade = dot.over ? Math.max(0, 1 - dot.over * (dot.failed ? 1.6 : 6)) : Math.min(1, dot.age * 5);
-      const end = dot.route.at(-1)();
+      const end = points.at(-1);
       for (let i = 0; i < 16; i++) {
-        let point = place(dot, dot.age - i * 0.013);
+        let point = place(dot, points, dot.age - i * 0.013);
         if (point === null) break;
         if (point === undefined) point = dot.failed ? [end[0], end[1] + 0.45 + dot.over * 0.5, end[2]] : end;
         const size = 0.115 * fade * (1 - i / 17);
-        if (size > 0.004) lists.solid.push(...point, size, size, size, size, ...colors[dot.failed && dot.over ? "stop" : dot.color]);
+        if (size > 0.004) lists.trails.push(...point, size, size, size, size, ...colors[dot.failed && dot.over ? "stop" : dot.color]);
       }
       return fade > 0 || !dot.over;
     });
@@ -600,12 +603,9 @@ function start(stage) {
     night = document.body.dataset.mdColorScheme === "slate" ? 1 : 0;
   };
   const page = tour({
-    steps, stage, rest: document.querySelector(".rest"), narrow: NARROW, calm: CALM,
-    move(now) {
-      [from, to, part] = [now.from, now.to, now.part];
-      names.style.opacity = caption.style.opacity = now.clear.toFixed(3);
-      if (now.near !== view) open(now.near);
-      else blend();
+    steps, stage, narrow: NARROW,
+    move(name) {
+      if (name !== view) open(name);
     },
   });
 
@@ -636,7 +636,8 @@ function start(stage) {
       return raise(over);
     }
     grip.moved = event.clientX - grip.x;
-    pull.goal = Math.max(-0.45, Math.min(0.45, -grip.moved / 500));
+    const limit = small ? 0.12 : 0.24;
+    pull.goal = Math.max(-limit, Math.min(limit, -grip.moved / 500));
     wake();
   });
   const release = (event) => {
@@ -672,9 +673,9 @@ function start(stage) {
 
   readColors();
   document.documentElement.classList.add("has-model");
-  page.measure();
   open("all", true);
-  page.begin();
+  page.measure();
+  CALM.addEventListener("change", () => open(view, true));
   if (view === "all" && !CALM.matches) {
     // The only entrance: the machines rise out of the floor, once.
     Object.values(machines).forEach((machine, number) => (machine.power.value = -number * 0.22));
@@ -685,9 +686,12 @@ function start(stage) {
 
 const stage = document.getElementById("stage");
 if (stage) {
+  const fallback = [...stage.childNodes];
   try {
     start(stage);
   } catch (problem) {
+    stage.replaceChildren(...fallback);
+    document.documentElement.classList.remove("has-model");
     console.info("The 3D model is not shown:", problem.message);
     document.documentElement.classList.add("no-model"); // shows the drawing in the page instead
   }
