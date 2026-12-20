@@ -52,6 +52,7 @@ It runs [site.yml](../ansible/playbooks/site.yml) from top to bottom. The order 
 | Add an application | A new folder in `gitops/`. Argo CD finds it by itself |
 | Skip a security rule | [exceptions.txt](../hardening/exceptions.txt), with a reason |
 | Redraw the pictures on these pages | [draw.py](pictures/draw.py) |
+| Change the top bar of the website | [bar.js](assets/bar.js) for the block that moves, [site.css](assets/site.css) for how it looks |
 | Change the model on the home page | [lab.js](assets/lab.js) for what it shows, [scroll.js](assets/scroll.js) for how it follows the page, [model.js](assets/model.js) for how it is drawn |
 | Change the colours of the website | [site.css](assets/site.css), and the top of [draw.py](pictures/draw.py) |
 

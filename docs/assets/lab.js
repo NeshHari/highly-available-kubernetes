@@ -667,7 +667,7 @@ function start(stage) {
   canvas.addEventListener("webglcontextlost", () => {
     visible = false;
     stage.replaceChildren(...drawing);
-    document.documentElement.classList.remove("has-model");
+    document.documentElement.classList.replace("has-model", "no-model");
   });
 
   readColors();
@@ -688,6 +688,7 @@ if (stage) {
   try {
     start(stage);
   } catch (problem) {
-    console.info("The 3D model is not shown:", problem.message); // the drawing in the page stays instead
+    console.info("The 3D model is not shown:", problem.message);
+    document.documentElement.classList.add("no-model"); // shows the drawing in the page instead
   }
 }

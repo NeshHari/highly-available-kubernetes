@@ -8,7 +8,10 @@ site_url = "https://neshhari.github.io/highly-available-kubernetes/"
 repo_url = "https://github.com/NeshHari/highly-available-kubernetes"
 repo_name = "NeshHari/highly-available-kubernetes"
 extra_css = ["assets/site.css"]
-extra_javascript = [{ path = "assets/lab.js", type = "module" }]
+extra_javascript = [
+  { path = "assets/bar.js", type = "module" },
+  { path = "assets/lab.js", type = "module" },
+]
 nav = [
   { "Overview" = "index.md" },
   { "How it works" = [
