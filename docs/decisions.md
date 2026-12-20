@@ -28,7 +28,7 @@ Every choice here has a price. These tables give the reason for each one and wha
 | Decision | Why | Trade-off |
 |---|---|---|
 | Three PostgreSQL copies, and a write counts only once two have it | Losing a server never loses a confirmed write | Every write waits for a second server |
-| The database's lock and the controllers keep their default limits (10 and 15 seconds) | When an etcd leader dies, a write can hang for 7 seconds. With a limit of 6, a healthy database shut itself down | Moving the main database takes longer |
+| The database's lock and the controllers keep their default limits (10 and 15 seconds) | A shorter limit caused a healthy database to shut down during an etcd election | Moving the PostgreSQL primary takes longer |
 | The database and its operator use the Kubernetes API on their own server | Losing another server can't cut them off | If K3s on that server stops, so does their access |
 
 ## Logging in
@@ -61,7 +61,7 @@ Every choice here has a price. These tables give the reason for each one and wha
 | etcd is copied every hour | Nearly everything in it can also be rebuilt from Git and Ansible | Restoring it goes back up to an hour |
 | Two keys for the backups, one for the database and one for the cluster | A stolen database key can't touch the cluster's copies | Two keys to look after |
 | A restored database writes its backups to a new folder | It can never overwrite the backup it came from | Old folders have to be cleaned up by hand |
-| Ansible provides the database password | One made up by the database changed during a restore, and locked all three Keycloaks out | The password has to be kept safe outside the cluster too |
+| Ansible provides the database password | One made up by the database changed during a restore, and locked all three Keycloak instances out | The password has to be kept safe outside the cluster too |
 | Argo CD is paused during a restore, and stays paused if it fails | It would see a missing database and create an empty one | After a failed restore, someone has to finish it or switch Argo CD back on |
 
 ## Changes and secrets

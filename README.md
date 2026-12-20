@@ -1,21 +1,15 @@
 # Highly available Kubernetes
 
-What happens to a company's login service when one of its machines dies without warning?
+I’m [Nesh Hari](https://github.com/NeshHari). I built a Keycloak login service on eight RHEL 10 virtual machines
+with Kubernetes, Ansible and Bash. Then I stopped machines one at a time while six clients kept making requests.
 
-**[Open the website](https://neshhari.github.io/highly-available-kubernetes/)** to switch machines off in a 3D model,
-follow a login and read everything in order. It is the best way to see this project.
+**No confirmed login or write was lost in the single-machine tests.** New logins paused when the PostgreSQL primary
+failed. In a separate test, restoring all three copies from backup lost the newest changes that had not yet arrived.
 
-<a href="https://neshhari.github.io/highly-available-kubernetes/">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/website-dark.jpg">
-    <img src=".github/website-light.jpg" alt="The first page of the website: Switch off a server. People can still log in. Beside it, a 3D model of the eight machines.">
-  </picture>
-</a>
-
-A project by [Nesh Hari](https://github.com/NeshHari).
-
-This repository builds one on eight RHEL 10 machines, then kills them one at a time while people keep logging in. Ansible and
-Bash do all of the building, testing and restoring.
+[Switch off a machine in the 3D model](https://neshhari.github.io/highly-available-kubernetes/) ·
+[See the failure tests](https://neshhari.github.io/highly-available-kubernetes/failures/) ·
+[Read the ten fault reports](https://neshhari.github.io/highly-available-kubernetes/lessons/) ·
+[Review the security gaps](https://neshhari.github.io/highly-available-kubernetes/security/#what-is-still-missing)
 
 ## How it fits together
 
@@ -41,12 +35,12 @@ Bash do all of the building, testing and restoring.
 | A server with no special job | The other two carry on |
 | A directory server | The other one checks the passwords |
 | The active load balancer, or only HAProxy on it | The other one takes the shared address |
-| The server with the main database | Logins pause until another copy can [safely take over](https://neshhari.github.io/highly-available-kubernetes/failures/#why-the-database-waits) |
-| All three database copies | They are restored from the backup machine. The newest changes, not yet sent, are lost |
+| The server hosting the PostgreSQL primary | Logins pause until another copy can [safely take over](https://neshhari.github.io/highly-available-kubernetes/failures/#why-the-database-waits) |
+| All three database copies | They are restored from the backup server. The newest changes, not yet sent, are lost |
 
 Each of these was tested by really switching it off. No confirmed login or write was lost when a machine died.
 
-In a security scan, the machines pass 93 to 95% of the CIS Level 2 checks and 86 to 88% of the STIG ones. There is a written
+After hardening, the OpenSCAP scan shows the machines pass 93 to 95% of the CIS Level 2 checks and 86 to 88% of the STIG checks. There is a written
 reason for each rule left alone. The whole platform also installs without internet, from one signed file and the RHEL DVD.
 
 ## Try it
@@ -87,7 +81,7 @@ These open on the website. The same pages are in the [docs](docs) folder.
 ## What this can't show
 
 All eight machines run on one laptop. The tests show how the software recovers, but say nothing about failing hardware
-or a split network. The backup machine exists only once. Most failures were tested one to three times, so treat the
+or a split network. There is only one backup server. Most failures were tested one to three times, so treat the
 results as examples and not as guarantees. The raw times are in [tests/measurements.md](tests/measurements.md).
 
 ## Licence

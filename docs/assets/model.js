@@ -162,15 +162,20 @@ export function createRenderer(canvas) {
       offset += size * 4;
     }
   };
-  const [points, triangles] = roundedBox();
-
-  const boxShape = gl.createVertexArray();
-  gl.bindVertexArray(boxShape);
-  buffer(gl.ARRAY_BUFFER, points);
-  layout(boxes, [["corner", 3], ["normal", 3]], 0);
-  buffer(gl.ELEMENT_ARRAY_BUFFER, triangles);
-  const boxData = buffer(gl.ARRAY_BUFFER);
-  layout(boxes, [["center", 3], ["half_size", 3], ["radius", 1], ["color", 3]], 1);
+  // A trail dot is a few pixels across. Give it a simpler mesh than a server.
+  function shape(steps) {
+    const [points, triangles] = roundedBox(steps);
+    const array = gl.createVertexArray();
+    gl.bindVertexArray(array);
+    buffer(gl.ARRAY_BUFFER, points);
+    layout(boxes, [["corner", 3], ["normal", 3]], 0);
+    buffer(gl.ELEMENT_ARRAY_BUFFER, triangles);
+    const data = buffer(gl.ARRAY_BUFFER);
+    layout(boxes, [["center", 3], ["half_size", 3], ["radius", 1], ["color", 3]], 1);
+    return { array, data, count: triangles.length };
+  }
+  const block = shape(4);
+  const dot = shape(1);
 
   const shadowShape = gl.createVertexArray();
   gl.bindVertexArray(shadowShape);
@@ -197,21 +202,23 @@ export function createRenderer(canvas) {
       return w / Math.max(h, 1);
     },
     // solid: 10 numbers for each box. ground and raised: 6 numbers for each shadow, on the floor and on the tray.
-    draw(matrix, { trays, solid, ground, raised }, look) {
+    draw(matrix, { trays, solid, ground, raised, trails }, look) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.CULL_FACE);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      const box = (list) => {
+      const box = (list, mesh = block) => {
+        if (!list.length) return;
         uniforms(boxes, matrix, look);
         gl.enable(gl.DEPTH_TEST);
-        gl.bindVertexArray(boxShape);
-        gl.bindBuffer(gl.ARRAY_BUFFER, boxData);
+        gl.bindVertexArray(mesh.array);
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.data);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.DYNAMIC_DRAW);
-        gl.drawElementsInstanced(gl.TRIANGLES, triangles.length, gl.UNSIGNED_SHORT, 0, list.length / 10);
+        gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0, list.length / 10);
       };
       const shadow = (list) => {
+        if (!list.length) return;
         uniforms(shadows, matrix, look);
         gl.disable(gl.CULL_FACE);
         gl.disable(gl.DEPTH_TEST);
@@ -227,6 +234,7 @@ export function createRenderer(canvas) {
       box(trays);
       shadow(raised);
       box(solid);
+      box(trails, dot);
     },
   };
 }

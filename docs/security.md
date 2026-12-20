@@ -1,8 +1,11 @@
 # Security
 
+I hardened one machine at a time and tested a login after each restart. The [remaining risks](#what-is-still-missing)
+include unencrypted backups on disk and a plain HTTP hop inside the cluster.
+
 ## Hardening
 
-`./lab scan` checks every machine against the security guide that ships with RHEL, using OpenSCAP. `./lab harden` then applies
+`./lab scan` runs an OpenSCAP scan on each machine using the guide supplied with RHEL. `./lab harden` then applies
 the guide's own fixes for whatever failed. The guide has several checklists, and the machines are hardened against two of them.
 
 First STIG, with 405 checks:
@@ -11,7 +14,7 @@ First STIG, with 405 checks:
 |---|---|---|
 | Load balancers | 166 | 355 (88%) |
 | Kubernetes servers | 161 | 349 (86%) |
-| Backup machine | 167 | 355 (88%) |
+| Backup server | 167 | 355 (88%) |
 | Directory servers | 165 and 167 | 353 and 355 (87 and 88%) |
 
 Then CIS Level 2 for servers, with 397 checks. STIG had already covered three quarters of it:
@@ -20,7 +23,7 @@ Then CIS Level 2 for servers, with 397 checks. STIG had already covered three qu
 |---|---|---|
 | Load balancers | 299 | 378 (95%) |
 | Kubernetes servers | 293 | 368 (93%) |
-| Backup machine | 299 | 378 (95%) |
+| Backup server | 299 | 378 (95%) |
 | Directory servers | 297 and 299 | 375 and 377 (94 and 95%) |
 
 These are scan results and nothing more. They don't make the machines certified or compliant with anything.
@@ -53,7 +56,7 @@ Each key opens as little as possible:
 | Key | What it can do |
 |---|---|
 | Argo CD's Git key | Read this one repository |
-| The database's backup key | Use the `database` folder on the backup machine |
+| The database's backup key | Use the `database` folder on the backup server |
 | etcd's backup key | Use the `cluster` folder there |
 | Keycloak's directory account | Look people up |
 
@@ -68,7 +71,7 @@ Every machine runs a firewall and has SELinux enforcing, including for container
 | Load balancers | 6443 (Kubernetes) | Anyone with a valid key | Yes |
 | Load balancers | 636 (directory) | Only the Kubernetes servers | Yes, up to the directory server itself |
 | Directory servers | 636 | Only the load balancers | Yes |
-| Backup machine | 8333 (S3) | Only the Kubernetes servers | Yes |
+| Backup server | 8333 (S3) | Only the Kubernetes servers | Yes |
 | Kubernetes servers | 6443, etcd and the rest of K3s | Each other and the load balancers | Yes, except traffic between containers |
 | Every machine | 22 (SSH) | Anyone with the right key | Yes |
 

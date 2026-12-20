@@ -10,14 +10,14 @@ const [ETCD, POSTGRES, KEYCLOAK, TRAEFIK] = [0, 1, 2, 3];
 const PROGRAMS = ["etcd", "PostgreSQL", "Keycloak", "Traefik"];
 
 const MACHINES = {
-  lb1: { name: "Load balancer 1", short: "1", layers: 2 },
-  lb2: { name: "Load balancer 2", short: "2", layers: 2 },
-  cp1: { name: "Server 1", short: "1", layers: 4 },
-  cp2: { name: "Server 2", short: "2", layers: 4 },
-  cp3: { name: "Server 3", short: "3", layers: 4 },
-  dc1: { name: "Directory 1", short: "1", layers: 1 },
-  dc2: { name: "Directory 2", short: "2", layers: 1 },
-  backup: { name: "The backup machine", short: "", layers: 1 },
+  lb1: { name: "Load balancer lb1", layers: 2 },
+  lb2: { name: "Load balancer lb2", layers: 2 },
+  cp1: { name: "Kubernetes server cp1", layers: 4 },
+  cp2: { name: "Kubernetes server cp2", layers: 4 },
+  cp3: { name: "Kubernetes server cp3", layers: 4 },
+  dc1: { name: "Directory server dc1", layers: 1 },
+  dc2: { name: "Directory server dc2", layers: 1 },
+  backup: { name: "Backup server", layers: 1 },
 };
 const [BALANCERS, SERVERS, DIRECTORIES] = [["lb1", "lb2"], ["cp1", "cp2", "cp3"], ["dc1", "dc2"]];
 const ROW = { cp1: [-3.1, 0], cp2: [0, 0], cp3: [3.1, 0] };
@@ -62,9 +62,11 @@ function start(stage) {
   stage.replaceChildren(picture, caption);
 
   const machines = {};
-  for (const [id, { name, short, layers }] of Object.entries(MACHINES)) {
-    const tag = make("button", "tag", short);
+  for (const [id, { name, layers }] of Object.entries(MACHINES)) {
+    const tag = make("button", "tag");
     tag.type = "button";
+    if (DIRECTORIES.includes(id)) tag.dataset.role = "directory";
+    if (id === "backup") tag.dataset.role = "backup";
     tag.addEventListener("click", () => toggle(id));
     for (const [type, over] of [["pointerenter", id], ["pointerleave", null], ["focus", id], ["blur", null]]) tag.addEventListener(type, () => raise(over));
     names.append(tag);
@@ -72,7 +74,7 @@ function start(stage) {
       id, name, tag,
       x: new Spring(0, 34, 10.5), z: new Spring(0, 34, 10.5),
       here: new Spring(0, 46, 13), power: new Spring(1, 90, 13), open: new Spring(0, 42, 11), lift: new Spring(0, 120, 13),
-      layers: Array.from({ length: layers }, () => ({ there: new Spring(1, 46, 13), busy: new Spring(0), wait: new Spring(0), dead: new Spring(0) })),
+      layers: Array.from({ length: layers }, () => ({ there: new Spring(1, 46, 13), busy: new Spring(0), replica: new Spring(0), wait: new Spring(0), dead: new Spring(0) })),
     };
   }
   const tray = { wide: new Spring(1.75, 34, 10.5), deep: new Spring(4.85, 34, 10.5), here: new Spring(0, 46, 13) };
@@ -100,19 +102,19 @@ function start(stage) {
     all: {
       turn: 0.5, tilt: 0.6, tray: [1.75, 4.85],
       show: { lb1: [-6, -1.6], lb2: [-6, 1.6], cp1: [0, -3.1], cp2: [0, 0], cp3: [0, 3.1], dc1: [6, -3.4], dc2: [6, -0.6], backup: [6, 4.3] },
-      labels: [["Load balancers", -6, 3.35], ["Servers", 0, 5.75], ["Staff accounts", 6, 1.1], ["Backup", 6, 6], ["People", -10.4, 1.4]],
+      labels: [["Load balancers", -6, 3.35], ["Kubernetes", 0, 5.75], ["Directories", 6, 1.1], ["Backup", 6, 6], ["Users", -10.4, 1.4]],
       every: 0.7,
       dot: login,
       small: {
-        turn: 0.42, tilt: 0.72, tray: [1.6, 4.9],
+        turn: 0.32, tilt: 0.76, tray: [1.6, 4.9],
         show: { lb1: [-3.5, -1.7], lb2: [-3.5, 1.7], cp1: [0, -3.2], cp2: [0, 0], cp3: [0, 3.2], dc1: [3.5, -3.2], dc2: [3.5, -0.4], backup: [3.6, 4.3] },
-        labels: [["Load balancers", -4.1, 3.55], ["Servers", 0, 5.8], ["Staff accounts", 3.6, 1.35], ["Backup", 3.6, 6]],
+        labels: [["Load balancers", -4.6, 3.75, "var(--balancer-offset, -50%)"], ["Kubernetes", 0, 5.8], ["Directories", 4.1, 1.25], ["Backup", 3.6, 6]],
       },
     },
     front: {
       turn: -0.35, tilt: 0.5,
       show: { lb1: [-2.3, 0], lb2: [2.3, 0] },
-      labels: [["Load balancer 1", -2.3, 1.95], ["Load balancer 2", 2.3, 1.95], ["The address", "address"]],
+      labels: [["lb1", -2.3, 1.95], ["lb2", 2.3, 1.95], ["Shared IP", "address"]],
       extra: [[0, 3.1, 0]],
       every: 0.85,
       dot() {
@@ -124,17 +126,17 @@ function start(stage) {
       story: () => {
         const [holder, spare] = [front, other(BALANCERS, front)];
         return [
-          [4.5, `${machines[holder].name} has the address. The other one listens for its signal.`],
+          [4.5, `${machines[holder].name} has the address. The standby listens for its signal.`],
           [2.4, "The signal stops.", () => off.add(holder)],
-          [4.2, `${machines[spare].name} takes the address. People keep using the same one.`, () => (front = spare)],
-          [3.6, `${machines[holder].name} comes back, and listens in turn.`, () => off.delete(holder)],
+          [4.2, `${machines[spare].name} takes over the shared IP address.`, () => (front = spare)],
+          [3.6, `${machines[holder].name} returns as the standby.`, () => off.delete(holder)],
         ];
       },
     },
     servers: {
       turn: 0.32, tilt: 0.34, tray: [4.45, 1.6],
       show: ROW, open: SERVERS, parts: true,
-      labels: [["Server 1", -3.1, 2.75], ["Server 2", 0, 2.75], ["Server 3", 3.1, 2.75]],
+      labels: [["cp1", -3.1, 2.75], ["cp2", 0, 2.75], ["cp3", 3.1, 2.75]],
       extra: [[-6.7, 1, 0.92]],
       every: 0.5,
       light: () => ({ layer: scene.layer }),
@@ -151,14 +153,14 @@ function start(stage) {
         [3.2, "Keycloak checks who you are.", () => (scene.layer = KEYCLOAK)],
         [3.2, "PostgreSQL remembers that you logged in.", () => (scene.layer = POSTGRES)],
         [3.2, "etcd holds what Kubernetes needs to know.", () => (scene.layer = ETCD)],
-        [4.4, "Without Server 2, the others still have all four.", () => { off.add("cp2"); scene.layer = TRAEFIK; }],
-        [2, "Server 2 comes back.", () => off.delete("cp2")],
+        [4.4, "With cp2 offline, cp1 and cp3 still run all four services.", () => { off.add("cp2"); scene.layer = TRAEFIK; }],
+        [2, "Kubernetes server cp2 is back online.", () => off.delete("cp2")],
       ],
     },
     database: {
       turn: 0.3, tilt: 0.52, only: POSTGRES,
       show: ROW,
-      labels: [["Copy 1", -3.1, 1.65], ["Copy 2", 0, 1.65], ["Copy 3", 3.1, 1.65], ["Its lock", "lock"]],
+      labels: [["cp1", -3.1, 1.65], ["cp2", 0, 1.65], ["cp3", 3.1, 1.65], ["Primary’s lock", "lock"]],
       extra: [[0, 0, 4]],
       every: 0.55,
       dot: () => {
@@ -166,20 +168,19 @@ function start(stage) {
       },
       story: () => {
         const [old, next] = [main, other(SERVERS, main)];
-        const copy = (id) => `Copy ${machines[id].tag.textContent}`;
         return [
-          [4.5, `${copy(old)} is in charge, and sends every change to the others.`, () => { lock.here.goal = 1; lock.left.goal = 1; }],
-          [2.8, `${copy(old)} falls silent. Is it dead, or only cut off?`, () => off.add(old)],
-          [3.8, "Nobody can tell, so the others wait until its lock has run out.", () => { scene.waiting = true; lock.left.goal = 0; }],
-          [4.2, `Now ${copy(next).toLowerCase()} can safely take charge.`, () => { scene.waiting = false; main = next; lock.left.goal = 1; }],
-          [3, `${copy(old)} comes back as a follower.`, () => off.delete(old)],
+          [4.5, `The primary on ${old} sends each change to both replicas.`, () => { lock.here.goal = 1; lock.left.goal = 1; }],
+          [2.8, `The primary on ${old} stops responding.`, () => off.add(old)],
+          [3.8, "Both replicas wait for the primary’s lock to expire.", () => { scene.waiting = true; lock.left.goal = 0; }],
+          [4.2, `The replica on ${next} becomes the primary.`, () => { scene.waiting = false; main = next; lock.left.goal = 1; }],
+          [3, `PostgreSQL on ${old} rejoins as a replica.`, () => off.delete(old)],
         ];
       },
     },
     accounts: {
       turn: 0.42, tilt: 0.5,
       show: { cp1: [-3.6, 0], dc1: [2.9, -1.6], dc2: [2.9, 1.6] },
-      labels: [["Keycloak, on a server", -3.6, 1.75], ["Staff accounts", 2.9, 3.35]],
+      labels: [["Keycloak", -3.6, 1.75], ["Directories", 2.9, 3.35]],
       every: 0.9,
       light: () => ({ layer: KEYCLOAK }),
       dot: () => {
@@ -192,23 +193,23 @@ function start(stage) {
         return [
           [4.5, "Keycloak asks either directory whether the password is right."],
           [4.5, `${machines[gone].name} stops, so the other one answers every time.`, () => off.add(gone)],
-          [3, `${machines[gone].name} comes back, and catches up.`, () => off.delete(gone)],
+          [3, `${machines[gone].name} rejoins and copies the changes it missed.`, () => off.delete(gone)],
         ];
       },
     },
     backups: {
       turn: 0.36, tilt: 0.5, only: POSTGRES,
       show: { cp1: [-3.4, -2.5], cp2: [-3.4, 0], cp3: [-3.4, 2.5], backup: [3.4, 0] },
-      labels: [["Database", -3.4, 4.25], ["Backup", 3.4, 1.95]],
+      labels: [["PostgreSQL", -3.4, 4.25], ["Backup", 3.4, 1.95]],
       every: 0.5,
       dot: () => {
         if (scene.restoring) for (const id of SERVERS) send([at("backup"), at(id, POSTGRES)], "copy");
         else if (!off.has(main)) send([at(main, POSTGRES), at("backup")], "copy");
       },
       story: () => [
-        [4.5, "Every change is also sent to the backup machine."],
+        [4.5, "PostgreSQL sends changes to the backup server."],
         [3, "Suppose all three copies of the database are lost.", () => SERVERS.forEach((id) => off.add(id))],
-        [3.4, "The backup machine sends everything back.", () => (scene.restoring = true)],
+        [3.4, "The restore uses the latest backup and archived changes.", () => (scene.restoring = true)],
         [3.6, "Three new copies, and people can log in again.", () => { scene.restoring = false; off.clear(); }],
       ],
     },
@@ -216,10 +217,7 @@ function start(stage) {
   let view = "all";
   let small = false; // small pictures get a tighter arrangement, where a scene has one
   const scenery = (name = view) => ({ ...SCENES[name], ...(small ? SCENES[name].small : {}) });
-  let [from, to, part] = ["all", "all", 0]; // between which scenes the page is, and how far along
-  let invited = false; // whether the visitor has found out that machines can be switched off
-  let hop = 3;
-  let scene = {}; // what the running story remembers
+  let scene = {};
   let story = null;
   let paused = CALM.matches;
 
@@ -243,40 +241,47 @@ function start(stage) {
   }
   function toggle(id) {
     if (view !== "all") return;
-    invited = true;
     if (!off.delete(id)) off.add(id);
     dots = dots.filter((dot) => dot.failed && dot.over);
     handover = null;
     const { name } = machines[id];
     const gone = off.has(id);
     const spare = alive(BALANCERS)[0];
-    let text = `${name} is back.`;
+    let text = `${name} is back online.`;
     if (!spare) text = "Both load balancers are off, so nobody can get in.";
-    else if (!majority()) text = "Only one server is left. It can’t be sure that it isn’t the one cut off, so logins stop.";
+    else if (!majority()) text = "Fewer than two servers are available. Logins stop.";
     else if (!alive(DIRECTORIES).length) text = "Both directories are off, so no staff password can be checked.";
     else if (off.has(front)) {
-      text = `${name} had the address.`;
+      text = `${machines[front].name} held the address.`;
       handover = { wait: 1.1, act: () => (front = spare), text: `${machines[spare].name} has the address now.` };
     } else if (off.has(main)) {
       const next = alive(SERVERS)[0];
       scene.waiting = true;
-      text = `${machines[main].name} had the main database. The others wait until they are sure it has stopped.`;
-      handover = { wait: 3.2, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} has the main database now. Nothing confirmed is lost.` };
+      text = `${machines[main].name} hosted the PostgreSQL primary. The replicas wait for its lock to expire.`;
+      handover = { wait: 3.2, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} now hosts the PostgreSQL primary.` };
     } else if (gone) {
       text = {
-        lb: `${name} was only listening. Nothing changes.`,
-        cp: `${name} is off. The other two have everything they need.`,
-        dc: `${name} is off. The other one has the same accounts.`,
-        ba: "Logins carry on, but a disaster now would be final.",
+        lb: `${name} was on standby. Logins continue.`,
+        cp: `${name} is offline. The other two servers handle logins.`,
+        dc: `${name} is offline. The other directory checks staff passwords.`,
+        ba: "The backup server is offline. Logins continue.",
       }[id.slice(0, 2)];
     }
-    if (!handover) scene.waiting = false;
+    if (!off.has(main) || !majority()) scene.waiting = false;
     tell(text);
     if (handover && CALM.matches) passOn();
     settle();
   }
   function passOn() {
     handover.act();
+    if (off.has(main)) {
+      const next = alive(SERVERS)[0];
+      scene.waiting = true;
+      tell("The address has moved. The database is waiting for its lock to expire.");
+      handover = { wait: 3.2, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} now hosts the PostgreSQL primary.` };
+      if (CALM.matches) return passOn();
+      return settle();
+    }
     tell(handover.text);
     handover = null;
     settle();
@@ -308,11 +313,12 @@ function start(stage) {
   function label() {
     const has = Boolean(SCENES[view].story);
     control.hidden = !has && !off.size;
-    control.textContent = has ? (CALM.matches ? "Next" : paused ? "Play" : "Pause") : "Switch everything on";
+    control.textContent = has ? (CALM.matches ? "Next" : paused ? "Play" : "Pause") : "Reset";
   }
   control.addEventListener("click", () => {
     if (!SCENES[view].story) {
       off.clear();
+      [front, main, dots] = ["lb1", "cp1", []];
       handover = null;
       scene.waiting = false;
       invite();
@@ -324,19 +330,25 @@ function start(stage) {
       wake();
     }
   });
-  const invite = () => tell("Each dot is a login. Choose a machine to switch it off.");
+  const invite = () => tell(CALM.matches ? "Select a power button to switch a machine off." : "Each dot is a login. Select a power button.");
 
   function open(name, now) {
     view = name;
     small = canvas.clientWidth < 620;
     const shown = scenery();
     stage.dataset.view = view;
+    words.setAttribute("aria-live", view === "all" ? "polite" : "off");
+    if (!now && !CALM.matches) {
+      names.getAnimations().forEach(animation => animation.cancel());
+      names.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 460, duration: 220, fill: "backwards" });
+    }
     [off, dots, scene, handover, paused] = [new Set(), [], { turn: 0 }, null, CALM.matches];
     [front, main, nextDot, asked] = ["lb1", "cp1", 0.5, 0];
     [lock.here.goal, lock.left.goal] = [0, 1];
     for (const element of pool.splice(0)) element.remove();
-    for (const [text, x, z] of shown.labels) {
+    for (const [text, x, z, align] of shown.labels) {
       const element = make("span", "name", text);
+      if (align) element.style.setProperty("--x", align);
       Object.assign(element, { spot: [x, z] });
       pool.push(element);
       names.append(element);
@@ -376,14 +388,15 @@ function start(stage) {
         let busy = view !== "servers" && view !== "accounts" && ((id === front && number === 1) || (id === main && number === POSTGRES));
         if (light && server) busy = number === light.layer;
         layer.busy.goal = busy && !gone ? 1 : 0;
+        layer.replica.goal = Number(server && number === POSTGRES && id !== main && !light);
         layer.wait.goal = scene.waiting && server && number === POSTGRES && !gone ? 1 : 0;
       });
       const top = machine.layers.length - 1;
       machine.tag.classList.toggle("lit", machine.layers[top].busy.goal > 0 && shown.only === undefined);
       machine.tag.classList.toggle("off", gone);
       machine.tag.disabled = view !== "all";
-      machine.tag.setAttribute("aria-pressed", gone);
-      machine.tag.setAttribute("aria-label", `Switch ${gone ? "on" : "off"}: ${machine.name}`);
+      machine.tag.title = `${machine.name} · Switch ${gone ? "on" : "off"}`;
+      machine.tag.setAttribute("aria-label", machine.tag.title);
     }
     address.here.goal = view === "front" ? 1 : 0;
     if (view === "front") [address.x.goal, address.y.goal, address.z.goal] = [SCENES.front.show[front][0], 1.75, 0];
@@ -392,29 +405,25 @@ function start(stage) {
     blend();
   }
 
-  // Where everything stands between two scenes. Scrolling moves it, so the model follows the hand.
+  // Give the springs one complete scene to settle on, even halfway through a scroll.
   function blend(now = false) {
-    const [a, b] = [scenery(from), scenery(to)];
-    const between = (test) => mix(test(a) ? 1 : 0, test(b) ? 1 : 0, part);
+    const shown = scenery();
     for (const [id, machine] of Object.entries(machines)) {
-      const [here, there] = [a.show[id], b.show[id]];
-      machine.here.goal = between((shown) => shown.show[id]);
-      machine.open.goal = off.has(id) ? 0 : between((shown) => shown.open?.includes(id));
+      const spot = shown.show[id];
+      machine.here.goal = Number(Boolean(spot));
+      machine.open.goal = Number(!off.has(id) && Boolean(shown.open?.includes(id)));
       machine.layers.forEach((layer, number) => {
-        layer.there.goal = between((shown) => shown.only === undefined || !SERVERS.includes(id) || number === shown.only);
+        layer.there.goal = Number(shown.only === undefined || !SERVERS.includes(id) || number === shown.only);
       });
-      const spot = here && there ? [mix(here[0], there[0], part), mix(here[1], there[1], part)] : (here ?? there);
       if (!spot) continue;
       if (now || machine.here.value < 0.03) [machine.x.value, machine.z.value, machine.x.speed, machine.z.speed] = [...spot, 0, 0];
       [machine.x.goal, machine.z.goal] = spot;
     }
-    tray.here.goal = between((shown) => shown.tray);
-    const [first, second] = [a.tray ?? b.tray, b.tray ?? a.tray];
-    if (first) [tray.wide.goal, tray.deep.goal] = [mix(first[0], second[0], part), mix(first[1], second[1], part)];
-    const [one, two] = [aim(from), aim(to)];
-    if (!one || !two) return;
-    for (const key of Object.keys(one)) {
-      const value = mix(one[key], two[key], part);
+    tray.here.goal = Number(Boolean(shown.tray));
+    if (shown.tray) [tray.wide.goal, tray.deep.goal] = shown.tray;
+    const target = aim(view);
+    if (!target) return;
+    for (const [key, value] of Object.entries(target)) {
       camera[key] ??= new Spring(value, 38, 12.4);
       camera[key].goal = value;
       if (now) [camera[key].value, camera[key].speed] = [value, 0];
@@ -427,7 +436,9 @@ function start(stage) {
   const floorAt = (id) => (SERVERS.includes(id) ? 0.14 * tray.here.value : 0);
   function layerAt(id, number) {
     const machine = machines[id];
-    const height = mix(0.16, 1, Math.max(0, machine.power.value)) * Math.max(0, machine.here.value);
+    // Keep the stop light visible above the next server in the overview.
+    const collapsed = view === "all" && SERVERS.includes(id) ? 0.38 : 0.16;
+    const height = mix(collapsed, 1, Math.max(0, machine.power.value)) * Math.max(0, machine.here.value);
     const gap = mix(0.05, 0.62, machine.open.value);
     let y = 0.02;
     for (let i = 0; i < number; i++) y += (THICK + gap) * Math.max(0, machine.layers[i].there.value);
@@ -456,7 +467,7 @@ function start(stage) {
       return [Math.min(...along), Math.max(...along)];
     };
     const [[left, rightmost], [low, high], [, close]] = [range(right), range(up), range(back)];
-    const [sides, ends] = NARROW.matches ? [34, 18] : [56, 34]; // room for names at the edges, in pixels
+    const [sides, ends] = NARROW.matches ? [34, height < 180 ? 12 : 18] : [56, height < 280 ? 20 : 34]; // room for names at the edges, in pixels
     const far = 4.2 * Math.max((rightmost - left) / 2 / (width / height) / (1 - (2 * sides) / width), (high - low) / 2 / (1 - (2 * ends) / height)) + close;
     const middle = [(left + rightmost) / 2, (low + high) / 2];
     const [x, y, z] = [0, 1, 2].map((i) => right[i] * middle[0] + up[i] * middle[1]);
@@ -464,9 +475,8 @@ function start(stage) {
     return aims.get(name);
   }
 
-  function place(dot, age) {
+  function place(dot, points, age) {
     if (age < 0) return null;
-    const points = dot.route.map((point) => point());
     let left = age * (dot.color === "work" ? 6.5 : 4.5);
     for (let i = 0; i < points.length - 1; i++) {
       const [a, b] = [points[i], points[i + 1]];
@@ -493,11 +503,12 @@ function start(stage) {
   let last = 0;
   let frame = 0;
   let visible = true;
+  let pictureWidth, pictureHeight;
   const put = (element, point, matrix, shown = true) => {
     element.style.visibility = shown ? "visible" : "hidden";
     if (!shown) return;
     const [x, y] = project(matrix, point);
-    element.style.transform = `translate(${(x * canvas.clientWidth).toFixed(1)}px, ${(y * canvas.clientHeight).toFixed(1)}px) translate(var(--x, -50%), var(--y, -50%))`;
+    element.style.transform = `translate(${(x * pictureWidth).toFixed(1)}px, ${(y * pictureHeight).toFixed(1)}px) translate(var(--x, -50%), var(--y, -50%))`;
   };
 
   function render(now) {
@@ -517,16 +528,12 @@ function start(stage) {
       }
       for (const dot of dots) dot.age += time;
     }
-    if (view === "all" && !invited && !CALM.matches && (hop -= time) <= 0) {
-      const list = Object.values(machines); // until someone presses one, a machine hops now and then
-      list[Math.floor(Math.random() * list.length)].lift.speed = 2.1;
-      hop = 2.6;
-    }
-
     const ratio = renderer.resize();
+    pictureWidth = canvas.clientWidth;
+    pictureHeight = canvas.clientHeight;
     const value = (key) => camera[key].value;
     const matrix = look({ target: [value("x"), value("y"), value("z")], turn: value("turn") + pull.value, tilt: value("tilt"), far: value("far") }, ratio);
-    const lists = { trays: [], solid: [], ground: [], raised: [] };
+    const lists = { trays: [], solid: [], trails: [], ground: [], raised: [] };
     const onTray = tray.here.value;
     if (onTray > 0.02) {
       const [w, d] = [tray.wide.value * onTray, tray.deep.value * onTray];
@@ -545,7 +552,13 @@ function start(stage) {
         const { y, half } = layerAt(id, number);
         if (half < 0.004) return;
         top = Math.max(top, y + half);
-        const color = colors.block.map((c, i) => mix(mix(mix(c, colors.work[i], layer.busy.value), colors.wait[i], layer.wait.value), colors.dead[i], layer.dead.value));
+        const face = DIRECTORIES.includes(id) ? colors.lavender : id === "backup" ? colors.peach : colors.block;
+        const color = face.map((channel, i) => {
+          const copy = mix(channel, colors.copy[i], layer.replica.value);
+          const active = mix(copy, colors.work[i], layer.busy.value);
+          const waiting = mix(active, colors.wait[i], layer.wait.value);
+          return mix(waiting, colors.dead[i], layer.dead.value);
+        });
         lists.solid.push(x, y, z, wide, half, wide, 0.09, ...color);
       });
       const floor = floorAt(id);
@@ -571,15 +584,16 @@ function start(stage) {
     }
 
     dots = dots.filter((dot) => {
-      if (place(dot, dot.age) === undefined) dot.over = (dot.over ?? 0) + time;
+      const points = dot.route.map(point => point());
+      if (place(dot, points, dot.age) === undefined) dot.over = (dot.over ?? 0) + time;
       const fade = dot.over ? Math.max(0, 1 - dot.over * (dot.failed ? 1.6 : 6)) : Math.min(1, dot.age * 5);
-      const end = dot.route.at(-1)();
+      const end = points.at(-1);
       for (let i = 0; i < 16; i++) {
-        let point = place(dot, dot.age - i * 0.013);
+        let point = place(dot, points, dot.age - i * 0.013);
         if (point === null) break;
         if (point === undefined) point = dot.failed ? [end[0], end[1] + 0.45 + dot.over * 0.5, end[2]] : end;
         const size = 0.115 * fade * (1 - i / 17);
-        if (size > 0.004) lists.solid.push(...point, size, size, size, size, ...colors[dot.failed && dot.over ? "stop" : dot.color]);
+        if (size > 0.004) lists.trails.push(...point, size, size, size, size, ...colors[dot.failed && dot.over ? "stop" : dot.color]);
       }
       return fade > 0 || !dot.over;
     });
@@ -596,16 +610,13 @@ function start(stage) {
   const readColors = () => {
     const style = getComputedStyle(stage);
     const read = (name) => [1, 3, 5].map((i) => parseInt(style.getPropertyValue(`--${name}`).trim().slice(i, i + 2), 16) / 255);
-    colors = Object.fromEntries(["block", "tray", "work", "copy", "signal", "wait", "stop", "dead", "shade", "shadow"].map((name) => [name, read(name)]));
+    colors = Object.fromEntries(["block", "tray", "lavender", "peach", "work", "copy", "signal", "wait", "stop", "dead", "shade", "shadow"].map((name) => [name, read(name)]));
     night = document.body.dataset.mdColorScheme === "slate" ? 1 : 0;
   };
   const page = tour({
-    steps, stage, rest: document.querySelector(".rest"), narrow: NARROW, calm: CALM,
-    move(now) {
-      [from, to, part] = [now.from, now.to, now.part];
-      names.style.opacity = caption.style.opacity = now.clear.toFixed(3);
-      if (now.near !== view) open(now.near);
-      else blend();
+    steps, stage, narrow: NARROW,
+    move(name) {
+      if (name !== view) open(name);
     },
   });
 
@@ -636,7 +647,8 @@ function start(stage) {
       return raise(over);
     }
     grip.moved = event.clientX - grip.x;
-    pull.goal = Math.max(-0.45, Math.min(0.45, -grip.moved / 500));
+    const limit = small ? 0.12 : 0.24;
+    pull.goal = Math.max(-limit, Math.min(limit, -grip.moved / 500));
     wake();
   });
   const release = (event) => {
@@ -672,9 +684,9 @@ function start(stage) {
 
   readColors();
   document.documentElement.classList.add("has-model");
-  page.measure();
   open("all", true);
-  page.begin();
+  page.measure();
+  CALM.addEventListener("change", () => open(view, true));
   if (view === "all" && !CALM.matches) {
     // The only entrance: the machines rise out of the floor, once.
     Object.values(machines).forEach((machine, number) => (machine.power.value = -number * 0.22));
@@ -685,9 +697,12 @@ function start(stage) {
 
 const stage = document.getElementById("stage");
 if (stage) {
+  const fallback = [...stage.childNodes];
   try {
     start(stage);
   } catch (problem) {
+    stage.replaceChildren(...fallback);
+    document.documentElement.classList.remove("has-model");
     console.info("The 3D model is not shown:", problem.message);
     document.documentElement.classList.add("no-model"); // shows the drawing in the page instead
   }

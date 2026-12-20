@@ -4,7 +4,7 @@
 docs/pictures/draw.py           draw them again, after changing this file
 docs/pictures/draw.py LOGS      first read the login attempts again from the logs of ./lab failover
 
-Every colour is Catppuccin Latte, as on the website: blue is in charge, teal is a copy, yellow is waiting, red has stopped.
+Every colour is Catppuccin Latte or Mocha, as on the website: blue is in charge, teal is a copy, yellow is waiting, red has stopped.
 """
 
 import base64
@@ -50,6 +50,18 @@ def seconds(milliseconds):
     if milliseconds < 500:
         return "None"
     return f"{milliseconds / 1000:.1f} s" if milliseconds < 10000 else f"{milliseconds / 1000:.0f} s"
+
+
+# The embedding page sets color-scheme on the image. Attribute selectors keep
+# standalone drawings usable in viewers that only understand SVG attributes.
+MOCHA = {
+    FLOOR: "#11111B", EDGE: "#45475A", FACE: "#1E1E2E", INK: "#CDD6F4",
+    SOFT: "#BAC2DE", BLUE: "#89B4FA", PALE: "#313244", RED: "#F38BA8",
+    YELLOW: "#F9E2AF", TEAL: "#94E2D5", "#7287FD": "#B4BEFE",
+}
+DARK = "@media(prefers-color-scheme:dark){" + "".join(
+    f'[{prop}="{day}"]{{{prop}:{night}}}' for day, night in MOCHA.items() for prop in ("fill", "stroke")
+) + "}"
 
 
 class Picture:
@@ -148,7 +160,7 @@ class Picture:
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {self.height}" width="{W}" height="{self.height}"'
             f' role="img" aria-labelledby="t d" font-family="Atkinson, \'Helvetica Neue\', Arial, sans-serif">\n'
             f'<title id="t">{escape(self.title)}</title>\n<desc id="d">{escape(self.text)}</desc>\n'
-            f"<style>{faces}</style>\n<defs>{stripes}</defs>\n"
+            f"<style>{faces}{DARK if self.name != 'logins' else ''}</style>\n<defs>{stripes}</defs>\n"
             f'<rect width="{W}" height="{self.height}" rx="16" fill="{FLOOR}"/>\n' + "\n".join(self.parts) + "\n</svg>\n"
         )
 
@@ -263,7 +275,7 @@ def machines():
     p = Picture(
         "machines", 786, "The eight machines and what runs on each",
         "Two load balancers share one address. Behind them, three servers each run Traefik, Keycloak, PostgreSQL and etcd."
-        " Below, outside the cluster: two directory servers and a backup machine.",
+        " Below, outside the cluster: two directory servers and a backup server.",
     )  # fmt: skip
     p.cable([(480, 66), (480, 86), (300, 86), (300, 112)])
     p.cable([(490, 86), (660, 86), (660, 112)], SOFT, dash="7 6", width=2.5)
@@ -284,7 +296,7 @@ def machines():
     rows = [
         ("sign", "Traefik", ("", "", ""), (1, 1, 1)),
         ("key", "Keycloak", ("", "", ""), (1, 1, 1)),
-        ("database", "PostgreSQL", ("Main copy", "Replica", "Replica"), (1, 0, 0)),
+        ("database", "PostgreSQL", ("Primary", "Replica", "Replica"), (1, 0, 0)),
         ("trio", "etcd", ("Follower", "Leader", "Follower"), (0, 1, 0)),
     ]
     for column, name in enumerate(("cp1", "cp2", "cp3")):
@@ -323,7 +335,7 @@ def machines():
 def login_path():
     lanes = [
         ("window", "Browser"), ("split", "Load balancer"), ("sign", "Traefik"), ("key", "Keycloak"),
-        ("person", "Directory server"), ("database", "PostgreSQL main copy"), ("database", "PostgreSQL replica"),
+        ("person", "Directory server"), ("database", "PostgreSQL primary"), ("database", "PostgreSQL replica"),
     ]  # fmt: skip
     xs = [122 + 127 * number for number in range(len(lanes))]
     steps = [  # the numbers match the list on the page. Then: from, to, text, is an answer
@@ -343,7 +355,7 @@ def login_path():
     p = Picture(
         "login-path", height, "What happens during one staff login",
         "The browser asks the load balancer, which passes it to Traefik and Keycloak on one server. Keycloak asks a directory"
-        " server about the password, saves the login in PostgreSQL's main copy, which waits for a replica, and answers.",
+        " server about the password, saves the login in the PostgreSQL primary, which waits for a replica, and answers.",
     )  # fmt: skip
     groups = {}
     for number, step in enumerate(steps):
@@ -373,16 +385,16 @@ def login_path():
 
 def takeover():
     p = Picture(
-        "takeover", 300, "What happens, in order, when the server with the main database dies",
-        "The main copy stops. Kubernetes makes sure that the server is dead. The replica waits until the old lock has run out."
+        "takeover", 300, "What happens, in order, when the server hosting the PostgreSQL primary dies",
+        "The primary stops responding. Kubernetes waits for a response. The replica waits until the old lock has run out."
         " Then the replica takes charge, and Keycloak reconnects. The second and third steps are waiting.",
     )  # fmt: skip
     p.say(30, 46, "Waiting first, then work", 24, 600)
     for number, (icon, name, notes, fill, ink) in enumerate((
-        ("server", "It stops", ["The main copy", "falls silent."], RED, WHITE),
-        ("loop", "Is it dead?", ["Kubernetes waits", "for it to answer."], "url(#stripes)", INK),
-        ("key", "Is it alone?", ["The replica waits", "for the old lock."], "url(#stripes)", INK),
-        ("database", "It takes over", ["Now there is one", "main copy again."], BLUE, WHITE),
+        ("server", "It stops", ["The primary", "falls silent."], RED, WHITE),
+        ("loop", "Is it dead?", ["Kubernetes waits", "for it to answer."], "url(#stripes)", "#11111B"),
+        ("key", "Is it alone?", ["The replica waits", "for the old lock."], "url(#stripes)", "#11111B"),
+        ("database", "It takes over", ["The replica is", "now the primary."], BLUE, WHITE),
         ("person", "Logins work", ["Keycloak", "reconnects."], BLUE, WHITE),
     )):  # fmt: skip
         x = 30 + number * 184
@@ -450,7 +462,7 @@ def changes():
 
 def backups():
     p = Picture(
-        "Backups", 436, "What is copied to the backup machine, and how it comes back",
+        "Backups", 436, "What is copied to the backup server, and how it comes back",
         "PostgreSQL sends every change within a minute and a full copy each night. etcd sends a copy each hour. Restoring the"
         " database starts from the last full copy and repeats every change since.",
     )  # fmt: skip
@@ -507,9 +519,9 @@ def offline():
     p.cable([(462, 210), (566, 210)], YELLOW, width=6)
     p.box(342, 150, 124, 126, INK, r=12)
     p.box(342, 146, 124, 124, YELLOW, INK, 12)
-    p.icon(389, 160, "box", 30)
-    p.say(404, 216, "One file", 18.5, 600, anchor="middle")
-    p.say(404, 240, "1.6 GB, signed", 15, anchor="middle")
+    p.icon(389, 160, "box", 30, "#11111B")
+    p.say(404, 216, "One file", 18.5, 600, fill="#11111B", anchor="middle")
+    p.say(404, 240, "1.6 GB, signed", 15, fill="#11111B", anchor="middle")
     p.say(404, 306, ["Carried across", "by hand"], 15.5, 600, anchor="middle")
     for number, (name, note) in enumerate(
         (

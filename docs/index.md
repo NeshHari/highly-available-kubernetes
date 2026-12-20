@@ -14,16 +14,19 @@ hide:
 
 <section class="step" data-view="all" markdown>
 
-# Switch off a server. People can still log in.
-
-A company login service on eight machines, where nearly everything exists at least twice. Built with Ansible and
-Kubernetes, then broken on purpose to see whether it holds.
-
-By [Nesh Hari](https://github.com/NeshHari){ .author rel="author" }
+[Nesh Hari](https://github.com/NeshHari){ .author rel="author" } · Platform engineering
 { .byline }
 
-[See how it works](#two-machines-share-one-address){ .go .first } [Read the code](https://github.com/NeshHari/highly-available-kubernetes){ .go }
+# Switch off a server. *Can you still log in?*
+
+I built a Keycloak login service on eight RHEL 10 VMs with Kubernetes, Ansible and Bash.
+
+I stopped one machine at a time. **Every confirmed login and write survived.** New logins paused when the PostgreSQL primary failed.
+
+[Test results](#test-results){ .go .first } [Read the code](https://github.com/NeshHari/highly-available-kubernetes){ .go }
 { .ways }
+
+[Explore the architecture](#two-machines-share-one-address){ .tour-link }
 
 </section>
 
@@ -31,53 +34,53 @@ By [Nesh Hari](https://github.com/NeshHari){ .author rel="author" }
 
 ## Two machines share one address
 
-Everyone connects to the same address, and one load balancer holds it at a time. It keeps telling the other one "I'm still
-here".
+Keepalived gives one load balancer the shared address. The other listens for its signal.
 
-When that signal stops, the other one takes the address. Nobody has to change a setting or type a different name.
+Switch off the active machine and the signal stops. The second machine takes the address. Users see a brief interruption and keep the same login URL.
 
 </section>
 
 <section class="step" data-view="servers" markdown>
 
-## Three servers, all the same
+## Three Kubernetes servers, four jobs each
 
-Each server runs everything a login needs. Traefik opens the encrypted connection, Keycloak checks who you are, PostgreSQL
-remembers it, and etcd holds what Kubernetes knows.
+Traefik handles HTTPS. Keycloak checks who you are. PostgreSQL stores your session. The fourth layer, etcd, holds the cluster’s configuration.
 
-So any one of them can go, and the other two still have all the parts.
+I put DNS and web routing on every server after [one failure took both offline](lessons.md#one-server-took-dns-and-the-web-with-it).
 
 </section>
 
 <section class="step" data-view="database" markdown>
 
-## One database copy is in charge
+## Why logins pause
 
-Two copies in charge would contradict each other, so there is only ever one. It sends each change to the others.
+Only the PostgreSQL primary accepts writes. It confirms a change once a second server has a copy.
 
-When it falls silent, nobody can tell whether it is dead or only cut off. The others wait until its lock has run out, and only
-then does one take over. [Why the wait is worth it](failures.md#why-the-database-waits)
+If the primary goes quiet, it might still be running. A replica waits for the primary’s lock to expire before taking over. That pause keeps two servers from accepting conflicting writes.
+
+[What happened when I shortened the wait](lessons.md#the-healthy-database-that-shut-itself-down)
 
 </section>
 
 <section class="step" data-view="accounts" markdown>
 
-## Staff accounts live elsewhere
+## Two directories check staff passwords
 
-Names and passwords stay in a directory that works like Windows Active Directory, on two machines outside the cluster.
+Staff accounts live on two Samba directory servers outside Kubernetes. Keycloak asks a directory to check the password and never stores it.
 
-Keycloak asks one of them at each staff login, and never stores the password. If one stops, the other answers.
+When one directory stops, the load balancers send every check to the other.
 
 </section>
 
 <section class="step" data-view="backups" markdown>
 
-## And if every copy is gone
+## When all three copies are gone
 
-Three copies protect against a dead machine, but not against a mistake. All three would copy the mistake.
+A replica copies mistakes too. I sent backups and database changes to a separate machine, then destroyed all three PostgreSQL copies.
 
-That is why every change also goes to a machine outside the cluster. The tests destroy all three copies and bring them back
-from there. [How a restore works](backups.md)
+After the restore, users could log in again. Changes that hadn’t reached the backup server were lost.
+
+[See the restore steps](backups.md#how-the-database-comes-back)
 
 </section>
 
@@ -86,125 +89,74 @@ from there. [How a restore works](backups.md)
 
 <div class="rest" markdown>
 
-## What this project shows
+## Test results
+
+Six clients kept working while I stopped one machine at a time. After each test I checked every confirmed login and write. [How the tests work](failures.md)
+
+| What stopped | What users saw |
+|---|---|
+| One directory server | At most one slow staff login |
+| The active load balancer or its HAProxy process | A short interruption while the shared address moved |
+| A server without a primary or leader role | Little change as the other two handled requests |
+| The etcd leader | A pause in Kubernetes updates during the election |
+| The PostgreSQL primary’s server | New logins paused until a replica could safely take over |
+
+**Test limits.** All eight virtual machines ran on one laptop. I ran most failures one to three times. The tests cover software recovery. Hardware failures and network partitions remain untested. [Raw results, including failed runs](../tests/measurements.md)
+{ .limits }
+
+## What I changed and why
 
 <div class="proof" markdown>
 
 <section markdown>
 
-### [High availability](failures.md)
+### [Keycloak failover](lessons.md#the-day-nobody-could-log-in)
 
-Load balancers, servers and directories were each switched off while people were logging in. No confirmed login was lost.
-
-</section>
-
-<section markdown>
-
-### [Automation](code.md)
-
-Ansible and Bash take it from an empty disk to a working login. Running them again changes nothing that is already right.
+PostgreSQL recovered but logins still hung. I traced it to an idle connection and set a timeout that applies from the moment the connection opens.
 
 </section>
 
 <section markdown>
 
-### [Kubernetes and GitOps](how-it-works.md#how-a-change-gets-there)
+### [Infrastructure security](security.md)
 
-Argo CD installs what is in Git, and undoes changes made by hand. Its own key can only read.
-
-</section>
-
-<section markdown>
-
-### [Security](security.md)
-
-RHEL with SELinux enforcing, hardened against two OpenSCAP profiles: 93 to 95% of the CIS Level 2 checks pass, and 86 to 88%
-of the STIG ones. Every rule left alone has a written reason.
+After hardening, the OpenSCAP scan showed 93–95% of CIS Level 2 checks and 86–88% of STIG checks passed. I documented exceptions and checked that logins still worked after each restart.
 
 </section>
 
 <section markdown>
 
-### [Disaster recovery](backups.md)
+### [Disaster recovery](backups.md#destroying-it-on-purpose)
 
-All three copies of the database were destroyed, and so was the cluster's memory. Both came back from the backups.
-
-</section>
-
-<section markdown>
-
-### [Work without internet](offline.md)
-
-The whole platform also installs from one signed file and the RHEL DVD.
+I restored PostgreSQL and etcd in separate tests and verified a login each time. The database lost unsent changes. The single backup server remains a point of failure.
 
 </section>
 
 <section markdown>
 
-### [Finding faults](lessons.md)
+### [GitOps](how-it-works.md#how-a-change-gets-there)
 
-Testing turned up ten problems, including a healthy database that shut itself down. Each is written up with its cause and its
-fix.
+Argo CD reads the repository with a read-only key and reverses manual changes. I moved its working copy into memory after a server failure left a corrupt Git index.
+
+</section>
+
+<section markdown>
+
+### [Offline installation](offline.md)
+
+Ansible and Bash build the platform from a signed file and the RHEL DVD. The offline setup replaces external registries, Git hosting and time servers.
 
 </section>
 
 </div>
 
-## When something dies
+## Explore the project
 
-Each of these was tested by really switching it off. No confirmed login or write was lost when a machine
-died.
+[Ten faults I found](lessons.md) · [Design decisions](decisions.md) · [Map of the code](code.md) · [Run the lab](run-it.md)
 
-| What stops | What happens |
-|---|---|
-| A server with no special job | The other two carry on |
-| A directory server | The other one checks the passwords |
-| The active load balancer, or only HAProxy on it | The other one takes the address |
-| The server with the main database | Logins pause until another copy can safely take over |
-| All three database copies | They are restored from the backup machine. The newest changes, not yet sent, are lost |
+Built by [Nesh Hari](https://github.com/NeshHari).
 
-[More about each failure](failures.md)
-
-## Fair questions
-
-<div class="answers" markdown>
-
-### Why these tools?
-
-Each choice has its reason and its price written down. [Design decisions](decisions.md)
-
-### What doesn't it prove?
-
-All eight machines run on one computer, so the tests show how the software recovers, not how real hardware or a split
-network behaves. Most failures were tested one to three times.
-
-### Can I run it?
-
-Yes, on an Apple Silicon Mac with 34 GB of memory to spare and the free RHEL DVD. [Every step](run-it.md)
-
-</div>
-
-## What it is made of
-
-| Part | What it does here |
-|---|---|
-| HAProxy and Keepalived | Spread connections over healthy servers, and share one address between two machines |
-| K3s and etcd | Kubernetes, with its own database on all three servers |
-| Traefik | Ends HTTPS and passes requests to Keycloak |
-| Keycloak | The login service, three copies |
-| PostgreSQL, run by CloudNativePG | Holds users and sessions. A write counts only when two servers have it |
-| Samba | Staff accounts, as in Windows Active Directory |
-| Argo CD | Installs everything inside the cluster from Git |
-| SeaweedFS | S3 storage for backups, on a machine outside the cluster |
-
-Each of these is someone else's work. [Credits and licences](credits.md)
-
-## Who made it
-
-Designed and maintained by **Nesh Hari**, who also made
-[XMonad Starter Kit](https://github.com/NeshHari/XMonad). Everything here is open source under the MIT licence.
-
-[Nesh Hari on GitHub](https://github.com/NeshHari){ .go .first } [Read the code](https://github.com/NeshHari/highly-available-kubernetes){ .go }
+[View the repository](https://github.com/NeshHari/highly-available-kubernetes){ .go .first } [Credits and licences](credits.md){ .go }
 { .ways }
 
 </div>

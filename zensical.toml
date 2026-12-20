@@ -1,7 +1,12 @@
 # The website. ./lab docs builds it from the docs folder.
 [project]
+# Keep the local timing chart and its source data out of the published site.
+exclude_docs = """
+pictures/logins.jsonl
+pictures/logins.svg
+"""
 site_name = "Highly available Kubernetes"
-site_description = "A company login service that survives losing a machine, built by Nesh Hari with Ansible, Kubernetes and RHEL"
+site_description = "Nesh Hari tests Keycloak failover, PostgreSQL recovery and RHEL hardening on eight virtual machines."
 site_author = "Nesh Hari"
 copyright = "© 2026 Nesh Hari, under the <a href=\"https://github.com/NeshHari/highly-available-kubernetes/blob/main/LICENSE\">MIT licence</a>"
 site_url = "https://neshhari.github.io/highly-available-kubernetes/"
