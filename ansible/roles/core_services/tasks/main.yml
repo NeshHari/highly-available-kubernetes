@@ -1,0 +1,35 @@
+---
+# K3s applies every file in this folder by itself.
+- name: Run the web router on every server
+  ansible.builtin.copy:
+    src: traefik-config.yaml
+    dest: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+    mode: "0600"
+
+# K3s manages these two objects but leaves these fields alone, so the changes last.
+- name: Run cluster DNS on every server, and have each server ask its own copy first
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/k3s
+      - kubectl
+      - --namespace=kube-system
+      - patch
+      - "{{ item.object }}"
+      - --type=merge
+      - "--patch={{ {'spec': item.spec} | to_json }}"
+  loop:
+    - object: deployment/coredns
+      spec:
+        replicas: "{{ groups['server'] | length }}"
+    - object: service/kube-dns
+      spec:
+        trafficDistribution: PreferSameNode
+  loop_control:
+    label: "{{ item.object }}"
+  register: core_services_patch
+  changed_when: "'(no change)' not in core_services_patch.stdout"
+  # On a new cluster, K3s may still be creating them.
+  retries: 30
+  delay: 2
+  until: core_services_patch.rc == 0
+  when: inventory_hostname == groups['server'][0]

@@ -1,0 +1,16 @@
+{
+  "identities": [
+{% for bucket in backup_storage_buckets %}
+    {
+      "name": "{{ bucket }}",
+      "credentials": [
+        {
+          "accessKey": "{{ bucket }}",
+          "secretKey": {{ lookup('ansible.builtin.file', lab_state ~ '/backup-key-' ~ bucket) | to_json }}
+        }
+      ],
+      "actions": ["Read:{{ bucket }}", "Write:{{ bucket }}", "List:{{ bucket }}", "Tagging:{{ bucket }}"]
+    }{{ "" if loop.last else "," }}
+{% endfor %}
+  ]
+}

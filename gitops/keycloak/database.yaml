@@ -1,0 +1,60 @@
+---
+# One main copy and two replicas, each on its own server with its own disk.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: login-db
+spec:
+  instances: 3
+  # The newest major version that Keycloak is tested with.
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-202612140810-standard-trixie
+  affinity:
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+  storage:
+    storageClass: local-path
+    size: 5Gi
+  postgresql:
+    synchronous:
+      # A write only counts once a second copy has it, so losing a server loses no data.
+      method: any
+      number: 1
+      dataDurability: required
+      # Never promote a replica that might be missing a confirmed write.
+      failoverQuorum: true
+    parameters:
+      max_connections: "100"
+      # After a failover, the other replica looks for the new main copy every second, not every 5.
+      wal_retrieve_retry_interval: 1s
+      # Send changes to the backup storage at least every minute, so that is the most a disaster
+      # that takes all three copies can lose.
+      archive_timeout: 1min
+  # The main copy holds a lock, and stops itself if it can't renew it for 10 seconds. Keep that
+  # default: when an etcd leader dies, a renewal can hang for 7 seconds, and with a limit of 6 a
+  # healthy database shut itself down in our test.
+  # Use the Kubernetes API on its own server, so losing another server never cuts it off.
+  env:
+    - name: KUBERNETES_SERVICE_HOST
+      valueFrom: {fieldRef: {fieldPath: status.hostIP}}
+    - name: KUBERNETES_SERVICE_PORT
+      value: "6443"
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters: {barmanObjectName: backups}
+  bootstrap:
+    initdb:
+      database: keycloak
+      owner: keycloak
+      # Ansible provides this password. One made up by the database would change when it is
+      # restored from a backup, and lock Keycloak out.
+      secret: {name: login-db-owner}
+  certificates:
+    serverCASecret: login-db-server
+    serverTLSSecret: login-db-server
+  managed:
+    services:
+      disabledDefaultServices: ["ro", "r"]
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}

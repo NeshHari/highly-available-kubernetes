@@ -1,0 +1,75 @@
+---
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: login
+spec:
+  instances: 3
+  features:
+    enabled:
+      # Keep all login state in the database. Otherwise each session is cached on one Keycloak, and
+      # when that one died, its signed-in users were stuck for 47 seconds in our test.
+      - stateless
+  update:
+    # Replace one Keycloak at a time when the old and new settings can work together.
+    strategy: Auto
+  hostname:
+    hostname: https://login.hap.test
+  proxy:
+    headers: xforwarded
+  http:
+    # Traefik handles HTTPS for visitors.
+    httpEnabled: true
+  ingress:
+    enabled: false # see route.yaml
+  db:
+    vendor: postgres
+    host: login-db-rw
+    database: keycloak
+    usernameSecret: {name: login-db-owner, key: username}
+    passwordSecret: {name: login-db-owner, key: password}
+    # Three Keycloaks use 45 of the database's 100 connections. After a failure, each may briefly
+    # need twice its share, because the database hasn't yet noticed that the old ones are gone.
+    poolInitialSize: 15
+    poolMinSize: 15
+    poolMaxSize: 15
+  truststores:
+    platform:
+      configMap:
+        name: platform-ca
+  additionalOptions:
+    # Stateless mode needs a name, in case several Keycloak clusters share one database.
+    - name: cache-embedded-cluster-name
+      value: login
+    - name: db-tls-mode
+      value: verify-server
+    - name: metrics-enabled
+      value: "true"
+    # A dead database server never answers, not even with an error. Give up on it after about
+    # 6 seconds instead of 5 minutes, so waiting requests can't block the rest of Keycloak.
+    # Upgrading the database has its own, longer limit.
+    - name: transaction-default-timeout
+      value: 5s
+    - name: db-connect-timeout
+      value: 2s
+    # Keycloak limits a database connection only once it has been used. Without this, a routine check
+    # of an unused one waited on a dead server and blocked every login until Linux gave up on it.
+    - name: db-url-properties
+      value: "?socketTimeout=2"
+    # By default Keycloak doesn't wait for a login to be saved on a second server, so a crash
+    # could undo the newest logins. Make it wait.
+    - name: spi-connections-jpa--quarkus--async-commit
+      value: "false"
+  readinessProbe:
+    periodSeconds: 2
+    failureThreshold: 3
+  scheduling:
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels: {app: keycloak, app.kubernetes.io/instance: login}
+  resources:
+    requests: {cpu: 500m, memory: 1250M}
+    limits: {memory: 2250M}

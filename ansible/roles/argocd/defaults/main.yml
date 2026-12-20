@@ -1,0 +1,9 @@
+---
+argocd_kubectl: /usr/local/bin/k3s kubectl
+# Offline, Argo CD reads the load balancers' copy of Git, through the virtual IP.
+argocd_git_url: >-
+  {{ 'git@' ~ lab_vip ~ ':highly-available-kubernetes.git' if lab_offline_dir | length > 0
+     else 'git@github.com:' ~ gitops_repo ~ '.git' }}
+argocd_definition: >-
+  {{ lab_offline_dir ~ '/definition/argocd' if lab_offline_dir | length > 0
+     else playbook_dir ~ '/../../gitops/argocd' }}

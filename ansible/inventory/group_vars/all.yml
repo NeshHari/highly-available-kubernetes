@@ -1,0 +1,14 @@
+---
+# Values come from ./lab, so there is one place to change them.
+lab_state: "{{ lookup('ansible.builtin.env', 'LAB_STATE') }}"
+lab_vip: "{{ lookup('ansible.builtin.env', 'LAB_VIP') }}"
+lab_dvd_url: "{{ lookup('ansible.builtin.env', 'LAB_DVD_URL') }}"
+# Set only for an install without internet: the folder with the opened bundle.
+lab_offline_dir: "{{ lookup('ansible.builtin.env', 'LAB_OFFLINE_DIR') }}"
+
+gitops_repo: "{{ lookup('ansible.builtin.env', 'GITOPS_REPO') }}"
+gitops_branch: "{{ lookup('ansible.builtin.env', 'GITOPS_BRANCH') }}"
+
+ansible_host: "lima-{{ inventory_hostname }}"
+ansible_ssh_common_args: >-
+  -F '{{ lookup('ansible.builtin.env', 'LAB_LIMA_DIR') }}/{{ inventory_hostname }}/ssh.config'

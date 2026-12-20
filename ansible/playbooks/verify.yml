@@ -1,0 +1,234 @@
+---
+- name: Check every machine's clock, and that an offline lab is really offline
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # Servers that disagree about the time reject each other's certificates.
+    - name: The clock follows a time server
+      ansible.builtin.command: chronyc -n tracking
+      register: verify_clock
+      changed_when: false
+      retries: 60
+      delay: 2
+      until: >-
+        verify_clock.stdout is search('Leap status +: Normal')
+
+    # 7 means that the connection was refused at once, which is what the machine's own rules do.
+    - name: The internet is out of reach
+      ansible.builtin.command: curl --silent --max-time 5 https://1.1.1.1 # noqa: command-instead-of-module
+      register: verify_internet
+      changed_when: false
+      failed_when: verify_internet.rc != 7
+      when: lab_offline_dir | length > 0
+
+- name: Check the load balancers
+  hosts: loadbalancers
+  become: true
+  tasks:
+    - name: Look for the virtual IP
+      ansible.builtin.command: ip -4 -o addr show
+      register: verify_addresses
+      changed_when: false
+
+    - name: Exactly one load balancer holds the virtual IP
+      ansible.builtin.assert:
+        that: verify_holders | length == 1
+        fail_msg: "{{ lab_vip }} is held by {{ verify_holders | length }} load balancers"
+      vars:
+        verify_holders: >-
+          {{ ansible_play_hosts | map('extract', hostvars, ['verify_addresses', 'stdout'])
+             | select('search', ' ' ~ (lab_vip | regex_escape) ~ '/') | list }}
+
+- name: Check the directory of users
+  hosts: directory
+  become: true
+  tasks:
+    # Every copy accepts changes, so each must be receiving the other's.
+    - name: Both directory servers are copying each other's changes
+      ansible.builtin.command: podman exec directory samba-tool drs showrepl --json
+      register: verify_directory
+      changed_when: false
+      retries: 40
+      delay: 3
+      until: >-
+        verify_directory.rc == 0 and
+        (verify_directory.stdout | from_json).repsFrom | length > 0 and
+        (verify_directory.stdout | from_json).repsFrom | map(attribute='consecutive failures') | sum == 0 and
+        'NTTIME(0)' not in (verify_directory.stdout | from_json).repsFrom | map(attribute='last success')
+
+- name: Check the cluster
+  hosts: server
+  become: true
+  tasks:
+    - name: Read the SELinux mode
+      ansible.builtin.command: getenforce
+      register: verify_selinux
+      changed_when: false
+
+    - name: SELinux is enforcing
+      ansible.builtin.assert:
+        that: verify_selinux.stdout == 'Enforcing'
+
+    - name: Every server reaches the API through the virtual IP
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl --server=https://{{ lab_vip }}:6443 --request-timeout=5s get nodes -o json
+      register: verify_nodes
+      changed_when: false
+      retries: 30
+      delay: 2
+      # A server that has just come back takes a moment to become a voter again.
+      until: >-
+        verify_nodes.rc == 0 and
+        (verify_nodes.stdout | from_json)['items'] | map(attribute='status.conditions') | flatten
+        | selectattr('type', 'eq', 'EtcdIsVoter') | selectattr('status', 'eq', 'True') | length == groups['server'] | length
+
+    - name: All three servers are ready and voting in etcd
+      ansible.builtin.assert:
+        that:
+          - verify_ready | length == groups['server'] | length
+          - verify_voters | length == groups['server'] | length
+      vars:
+        verify_conditions: "{{ (verify_nodes.stdout | from_json)['items'] | map(attribute='status.conditions') | flatten }}"
+        verify_ready: "{{ verify_conditions | selectattr('type', 'eq', 'Ready') | selectattr('status', 'eq', 'True') }}"
+        verify_voters: "{{ verify_conditions | selectattr('type', 'eq', 'EtcdIsVoter') | selectattr('status', 'eq', 'True') }}"
+
+    - name: Secrets are encrypted at rest
+      ansible.builtin.command: /usr/local/bin/k3s secrets-encrypt status
+      register: verify_encryption
+      changed_when: false
+      failed_when: "'Encryption Status: Enabled' not in verify_encryption.stdout"
+
+    # A real request, because pod statuses can be out of date just after a restart.
+    # 404 is Traefik's own answer: it is running and has no website to show yet.
+    - name: Every server, and the virtual IP, answers web traffic
+      ansible.builtin.uri:
+        url: "http://{{ item }}/"
+        status_code: 404
+        timeout: 3
+      register: verify_web
+      retries: 60
+      delay: 1
+      until: verify_web is succeeded
+      loop:
+        - "{{ ansible_facts['default_ipv4']['address'] }}"
+        - "{{ lab_vip }}"
+
+    - name: Every server runs its own copy of cluster DNS and the web router
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl --namespace=kube-system get pods --selector={{ item }}
+        -o=jsonpath='{range .items[*]}{.spec.nodeName}={.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'
+      loop:
+        - k8s-app=kube-dns
+        - app.kubernetes.io/name=traefik
+      register: verify_copies
+      changed_when: false
+      retries: 90
+      delay: 2
+      until: verify_copies.stdout_lines | select('search', '=True$') | unique | length == groups['server'] | length
+
+- name: Check the applications
+  hosts: server[0]
+  become: true
+  tasks:
+    # Otherwise it looks at GitHub only every few minutes.
+    - name: Ask Argo CD to read Git again now
+      ansible.builtin.command: /usr/local/bin/k3s kubectl --namespace=argocd annotate --overwrite {{ item }}
+      loop:
+        - applicationset platform argocd.argoproj.io/application-set-refresh=true
+        - applications --all argocd.argoproj.io/refresh=normal
+      changed_when: false
+
+    # It needs a few minutes on a new cluster, where everything is downloaded first.
+    - name: Argo CD has installed the newest commit of everything in Git, and it is all healthy
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl --namespace=argocd get applications
+        -o=jsonpath='{range .items[*]}{.metadata.name} {.status.sync.revision} {.status.sync.status} {.status.health.status}{"\n"}{end}'
+      register: verify_applications
+      changed_when: false
+      retries: 120
+      delay: 3
+      until: verify_applications.stdout_lines | sort == verify_expected | sort
+      vars:
+        verify_git: "git -C {{ (playbook_dir ~ '/../..') | quote }}"
+        # Offline, the newest commit is the one in the lab's own copy of Git.
+        verify_source: "{{ 'HEAD' if lab_offline_dir | length > 0 else 'origin/' ~ (gitops_branch | quote) }}"
+        verify_commit: >-
+          {{ lookup('ansible.builtin.file', lab_offline_dir ~ '/commit') if lab_offline_dir | length > 0
+             else lookup('ansible.builtin.pipe', verify_git ~ ' rev-parse ' ~ verify_source) }}
+        verify_folders: "{{ lookup('ansible.builtin.pipe', verify_git ~ ' ls-tree --name-only ' ~ verify_source ~ ':gitops') | split }}"
+        verify_expected: "{{ verify_folders | map('regex_replace', '$', ' ' ~ verify_commit ~ ' Synced Healthy') | list }}"
+
+    # Ask the main copy itself, because Kubernetes' view can be out of date after a failure.
+    - name: The database's main copy is sending every write to two replicas
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl --namespace=keycloak exec service/login-db-rw --container=postgres --
+        psql --tuples-only --no-align --command="select count(*) from pg_stat_replication where state = 'streaming'"
+      register: verify_replicas
+      changed_when: false
+      retries: 60
+      delay: 2
+      until: verify_replicas.stdout | trim == '2'
+
+    # Keycloak's operator can take minutes to notice new settings after a server has died.
+    - name: Keycloak's operator has applied the newest settings
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl --namespace=keycloak get keycloak login
+        -o=jsonpath='{.metadata.generation} {.status.observedGeneration}
+        {.status.conditions[?(@.type=="Ready")].status} {.status.conditions[?(@.type=="RollingUpdate")].status}'
+      register: verify_keycloak
+      until: verify_keycloak.stdout.split()[1:] == [verify_keycloak.stdout.split() | first, 'True', 'False']
+      retries: 120
+      delay: 5
+      changed_when: false
+
+    - name: All three Keycloaks are ready and run the newest settings
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl --namespace=keycloak rollout status statefulset/login --timeout=300s
+      changed_when: false
+
+    - name: Every change to the database reaches the backup machine
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl --namespace=keycloak get cluster.postgresql.cnpg.io login-db
+        -o=jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")].status}'
+      register: verify_archiving
+      changed_when: false
+      retries: 60
+      delay: 3
+      until: verify_archiving.stdout == 'True'
+
+    - name: The backup machine has a full copy of the database
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl --namespace=keycloak get objectstore backups
+        -o=jsonpath='{.status.serverRecoveryWindow}'
+      register: verify_backup
+      changed_when: false
+      retries: 60
+      delay: 3
+      until: "'lastSuccessfulBackupTime' in verify_backup.stdout"
+
+    - name: The backup machine has a copy of the cluster
+      ansible.builtin.command: /usr/local/bin/k3s etcd-snapshot list
+      register: verify_cluster_copies
+      changed_when: false
+      failed_when: "'s3://cluster/' not in verify_cluster_copies.stdout"
+
+    - name: A user can log in through the virtual IP
+      ansible.builtin.script:
+        cmd: "{{ (playbook_dir ~ '/../../tests/probe_net.py') | quote }} login {{ lab_vip }} 1"
+        executable: python3
+      register: verify_login
+      changed_when: false
+      retries: 30
+      delay: 2
+      until: verify_login.stdout_lines | default([]) | select('search', ' ok$') | length > 0
+
+    - name: A member of staff can log in with their directory password, and brings their group along
+      ansible.builtin.script:
+        cmd: "{{ (playbook_dir ~ '/../../tests/probe_net.py') | quote }} directory {{ lab_vip }} 1"
+        executable: python3
+      register: verify_staff
+      changed_when: false
+      retries: 30
+      delay: 2
+      until: verify_staff.stdout_lines | default([]) | select('search', ' ok$') | length > 0

@@ -1,0 +1,13 @@
+---
+# ./lab provision shares the DVD from this computer while Ansible runs.
+- name: Use the RHEL DVD as the package source
+  ansible.builtin.yum_repository:
+    name: "dvd-{{ item | lower }}"
+    description: "RHEL DVD {{ item }}"
+    baseurl: "{{ lab_dvd_url }}/{{ item }}"
+    gpgcheck: true
+    gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+    mode: "0644"
+  loop:
+    - BaseOS
+    - AppStream

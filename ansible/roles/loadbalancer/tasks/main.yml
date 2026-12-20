@@ -1,0 +1,69 @@
+---
+- name: Install HAProxy and Keepalived
+  ansible.builtin.dnf:
+    name:
+      - haproxy
+      - keepalived
+    state: present
+
+- name: Let HAProxy use the Kubernetes API port under SELinux
+  ansible.posix.seboolean:
+    name: haproxy_connect_any
+    state: true
+    persistent: true
+
+- name: Configure HAProxy
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: "0644"
+    validate: haproxy -c -f %s
+  notify: Reload HAProxy
+
+- name: Configure Keepalived
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    mode: "0600"
+    validate: keepalived --config-test --use-file %s
+  notify: Reload Keepalived
+
+- name: Open the Kubernetes API and web ports
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    state: enabled
+    permanent: true
+    immediate: true
+  loop:
+    - 6443
+    - 80
+    - 443
+
+- name: Let only the Kubernetes servers look people up in the directory
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family="ipv4" source address="{{ hostvars[item].ansible_facts['default_ipv4']['address'] }}"
+      port port="636" protocol="tcp" accept
+    state: enabled
+    permanent: true
+    immediate: true
+  loop: "{{ groups['server'] }}"
+
+- name: Accept VRRP from the other load balancer
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family="ipv4" source address="{{ hostvars[item].ansible_facts['default_ipv4']['address'] }}"
+      protocol value="vrrp" accept
+    state: enabled
+    permanent: true
+    immediate: true
+  loop: "{{ groups['loadbalancers'] | difference([inventory_hostname]) }}"
+
+- name: Start HAProxy and Keepalived
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - haproxy
+    - keepalived

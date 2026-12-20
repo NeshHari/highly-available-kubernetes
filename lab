@@ -1,0 +1,436 @@
+#!/usr/bin/env bash
+# Build, test and remove the lab. Run ./lab help for commands.
+# shellcheck disable=SC2119,SC2120 # commands get their arguments from the last block of this file
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lab.env
+source "$ROOT/lab.env"
+
+# Everything generated lives here, so no secret can end up in Git.
+STATE=${LAB_STATE_DIR:-$HOME/.local/state/highly-available-kubernetes}
+LIMA_DIR=${LIMA_HOME:-$HOME/.lima}
+VENV=$STATE/venv
+RHEL_DISK=${RHEL_DISK:-$STATE/images/rhel-$RHEL_VERSION-aarch64.raw}
+PRIVATE=$STATE/private.env
+LBS="lb1 lb2"
+CPS="cp1 cp2 cp3"
+STORES="backup" # holds the backups, outside the cluster
+DIRS="dc1 dc2"  # the company's directory of users, outside the cluster
+
+say() { printf '==> %s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null || die "$1 is not installed"; }
+vm() { printf '%s-%s' "$LAB_PREFIX" "$1"; }
+exists() { grep -qx "$(vm "$1")" <<<"$(limactl list -q 2>/dev/null)"; }
+
+on() { # on NODE COMMAND...: run a command in a VM
+  local name; name=$(vm "$1"); shift
+  ssh -F "$LIMA_DIR/$name/ssh.config" -o ControlPath=none -o ConnectTimeout=5 "lima-$name" "$@"
+}
+
+load_private() {
+  # shellcheck source=/dev/null
+  if [[ -f $PRIVATE ]]; then source "$PRIVATE"; fi
+  if [[ $LAB_OS == rhel ]]; then
+    [[ -f ${RHEL_ISO:-} ]] || die "set RHEL_ISO in $PRIVATE to your RHEL $RHEL_VERSION ARM DVD"
+  fi
+}
+
+play() { # play PLAYBOOK [ARGS...]: one of ours by name, or any by its full path
+  local book=$1; shift
+  [[ $book == /* ]] || book=playbooks/$book.yml
+  [[ -x $VENV/bin/ansible-playbook ]] || die "run ./lab setup first"
+  (
+    umask 077 # the cluster login is saved on this computer
+    cd "$ROOT/ansible"
+    export PATH="$VENV/bin:$PATH" ANSIBLE_CONFIG="$ROOT/ansible/ansible.cfg"
+    export ANSIBLE_HOME="$STATE/ansible" ANSIBLE_COLLECTIONS_PATH="$STATE/collections"
+    export LAB_STATE="$STATE" LAB_LIMA_DIR="$LIMA_DIR" LAB_VIP K3S_VERSION GITOPS_REPO GITOPS_BRANCH
+    export LAB_DVD_URL="http://$LAB_HOST_IP:$DVD_PORT"
+    if [[ $LAB_PREFIX != hap ]]; then # a second lab: the same inventory with other names
+      mkdir -p "$STATE/inventory"
+      sed "s/hap-/$LAB_PREFIX-/" inventory/lab.yml >"$STATE/inventory/lab.yml"
+      ln -sfn "$ROOT/ansible/inventory/group_vars" "$STATE/inventory/group_vars"
+      export ANSIBLE_INVENTORY="$STATE/inventory/lab.yml"
+    fi
+    if [[ $LAB_OFFLINE == yes ]]; then
+      export LAB_OFFLINE_DIR="$STATE/offline"
+      set -- "$@" --extra-vars "airgap_dir=$STATE/offline/k3s"
+    fi
+    ansible-playbook "$book" "$@"
+  )
+}
+
+certificate() { # certificate FILE NAME...: make one, signed by the lab's authority, unless it exists
+  local file=$STATE/$1-tls names; shift
+  [[ ! -s $file.crt ]] || return 0
+  names=$(printf ',DNS:%s' "$@")
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "$file.key"
+  openssl req -new -key "$file.key" -subj "/CN=$1" |
+    openssl x509 -req -CA "$STATE/ca.crt" -CAkey "$STATE/ca.key" -set_serial "0x01$(openssl rand -hex 15)" -days 825 \
+      -extfile <(printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "${names#,}") -out "$file.crt"
+}
+
+cmd_setup() { # Install pinned tools and create the private settings file
+  need uv; need openssl
+  umask 077
+  mkdir -p "$STATE"/{collections,logs,lima}
+  say "Installing pinned tools into $VENV"
+  uv venv --quiet --allow-existing "$VENV"
+  uv pip install --quiet --python "$VENV/bin/python" -r "$ROOT/requirements.txt"
+  ANSIBLE_HOME="$STATE/ansible" ANSIBLE_COLLECTIONS_PATH="$STATE/collections" \
+    "$VENV/bin/ansible-galaxy" collection install -r "$ROOT/ansible/requirements.yml"
+  [[ -s $STATE/k3s-token ]] || openssl rand -hex 32 >"$STATE/k3s-token"
+  [[ -s $STATE/tester-password ]] || openssl rand -hex 24 >"$STATE/tester-password"
+  [[ -s $STATE/database-password ]] || openssl rand -hex 24 >"$STATE/database-password"
+  if [[ ! -s $STATE/ca.crt ]]; then # the lab's own certificate authority
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "$STATE/ca.key"
+    openssl req -x509 -new -key "$STATE/ca.key" -days 3650 -subj "/CN=$LAB_PREFIX lab CA" -out "$STATE/ca.crt"
+  fi
+  local bucket
+  for bucket in database cluster; do # a key for each kind of backup
+    [[ -s $STATE/backup-key-$bucket ]] || openssl rand -hex 24 >"$STATE/backup-key-$bucket"
+  done
+  # Each certificate lists the machine's names inside and outside the cluster.
+  certificate backup backup-storage.keycloak.svc "lima-$(vm backup).internal"
+  local node account
+  for node in $DIRS; do certificate "$node" directory.keycloak.svc "$node.corp.hap.test"; done
+  for account in admin keycloak employee; do # Windows rules: capitals, small letters, digits and symbols
+    [[ -s $STATE/directory-$account-password ]] || printf 'Hap-%s\n' "$(openssl rand -hex 20)" >"$STATE/directory-$account-password"
+  done
+  if [[ ! -f $PRIVATE ]]; then
+    printf '%s\n' '# Private. Needed only when LAB_OS=rhel: the full path of your RHEL DVD.' 'RHEL_ISO=' >"$PRIVATE"
+    say "Created $PRIVATE"
+  fi
+}
+
+render_vm() { # render_vm NODE: write and print the path of its Lima file
+  local node=$1 size cpus memory disk image digest='' arch file
+  case $node in
+    lb*) size=$LB_SIZE ;; backup) size=$BACKUP_SIZE ;; dc*) size=$DC_SIZE ;; *) size=$CP_SIZE ;;
+  esac
+  read -r cpus memory disk <<<"$size"
+  case $(uname -m) in arm64 | aarch64) arch=aarch64 ;; *) die "this lab is pinned to ARM images" ;; esac
+  if [[ $LAB_OS == rhel ]]; then image=$RHEL_DISK; else image=$ROCKY_IMAGE digest=$ROCKY_DIGEST; fi
+  file=$STATE/lima/$(vm "$node").yaml
+  mkdir -p "$STATE/lima"
+  {
+    printf 'minimumLimaVersion: 2.0.0\nvmType: vz\nplain: true\n'
+    printf 'cpus: %s\nmemory: %sGiB\ndisk: %sGiB\n' "$cpus" "$memory" "$disk"
+    printf 'images:\n- location: "%s"\n  arch: %s\n' "$image" "$arch"
+    [[ -z $digest ]] || printf '  digest: "%s"\n' "$digest"
+    printf 'networks:\n- lima: user-v2\n'
+  } >"$file"
+  printf '%s' "$file"
+}
+
+cmd_image() { # Turn the RHEL DVD into a VM disk (needs no Red Hat account)
+  need limactl; need openssl; load_private
+  [[ $LAB_OS == rhel ]] || { say "Rocky comes as a ready-made disk; nothing to do"; return; }
+  if [[ -f $RHEL_DISK && ${1:-} != --force ]]; then say "Already built: $RHEL_DISK"; return; fi
+  local name=$LAB_PREFIX-image work=$STATE/image log=$STATE/logs/image.log serial sum
+  serial=$LIMA_DIR/$name/serialv.log
+  say "Checking the DVD"
+  sum=$(openssl dgst -sha256 -r "$RHEL_ISO"); sum=${sum%% *}
+  [[ $sum == "$RHEL_ISO_SHA256" ]] || die "$RHEL_ISO is not the RHEL $RHEL_VERSION DVD this lab expects"
+
+  # These two names belong to this command, so a failed earlier run is safe to replace.
+  limactl delete --force "$name" >/dev/null 2>&1 || true
+  limactl disk delete --force "$name" >/dev/null 2>&1 || true
+  rm -rf "$work"; mkdir -p "$work/ks" "$STATE"/{images,logs}
+  cp "$ROOT/image/rhel.ks" "$work/ks/ks.cfg"
+  hdiutil makehybrid -quiet -iso -joliet -default-volume-name OEMDRV -o "$work/ks.iso" "$work/ks"
+  limactl disk import --tty=false "$name" "$work/ks.iso" >"$log" 2>&1
+  cat >"$work/vm.yaml" <<YAML
+minimumLimaVersion: 2.0.0
+vmType: vz
+plain: true
+cpus: 4
+memory: 4GiB
+disk: 10GiB
+images:
+- location: "$RHEL_ISO"
+  arch: aarch64
+additionalDisks:
+- name: $name
+  format: false
+YAML
+  limactl create --tty=false --name "$name" "$work/vm.yaml" >>"$log" 2>&1
+  say "Installing RHEL unattended; progress is in $serial"
+  # The installer has no SSH, so this returns only when the VM powers itself off.
+  limactl start --tty=false --timeout 45m "$name" >>"$log" 2>&1 || true
+  grep -aq 'highly-available-kubernetes: install finished' "$serial" || die "the install did not finish; see $serial and $log"
+  [[ $(limactl list "$name" --format '{{.Status}}') == Stopped ]] || die "$name is still running"
+  cp -c "$LIMA_DIR/$name/disk" "$RHEL_DISK.tmp"
+  mv "$RHEL_DISK.tmp" "$RHEL_DISK"
+  limactl delete --force "$name" >>"$log" 2>&1
+  limactl disk delete --force "$name" >>"$log" 2>&1
+  rm -rf "$work"
+  say "Built $RHEL_DISK"
+}
+
+cmd_up() { # Create and start every VM, or only the ones named
+  need limactl; load_private
+  [[ $LAB_OS != rhel || -f $RHEL_DISK ]] || die "run ./lab image first"
+  local node nodes=${*:-$LBS $CPS $STORES $DIRS} first='' pids='' failed=0 pid
+  mkdir -p "$STATE/logs"
+  for node in $nodes; do
+    exists "$node" && continue
+    say "Creating $(vm "$node")"
+    limactl create --tty=false --name "$(vm "$node")" "$(render_vm "$node")"
+  done
+  # The first VM starts the shared network; the rest can then start together.
+  for node in $nodes; do
+    say "Starting $(vm "$node")"
+    if [[ -z $first ]]; then
+      first=$node
+      limactl start --tty=false "$(vm "$node")"
+    else
+      limactl start --tty=false "$(vm "$node")" >"$STATE/logs/$node-start.log" 2>&1 &
+      pids="$pids $!"
+    fi
+  done
+  for pid in $pids; do wait "$pid" || failed=1; done
+  [[ $failed == 0 ]] || die "a VM failed to start; see $STATE/logs"
+}
+
+serve_dvd() { # Share the DVD's packages with the VMs until this script exits
+  local python=$VENV/bin/python
+  [[ -x $python ]] || die "run ./lab setup first"
+  mkdir -p "$STATE"/{dvd,logs}
+  trap stop_dvd EXIT
+  [[ -d $STATE/dvd/BaseOS ]] || hdiutil attach -quiet -readonly -nobrowse -mountpoint "$STATE/dvd" "$RHEL_ISO"
+  # Only this computer can connect; Lima passes the VMs' requests through to it.
+  "$python" -m http.server --bind 127.0.0.1 --directory "$STATE/dvd" "$DVD_PORT" >"$STATE/logs/dvd.log" 2>&1 &
+  DVD_PID=$!
+  for _ in {1..50}; do
+    kill -0 "$DVD_PID" 2>/dev/null || die "could not share the DVD; see $STATE/logs/dvd.log"
+    curl -fs -o /dev/null "http://127.0.0.1:$DVD_PORT/BaseOS/repodata/repomd.xml" && return
+    sleep 0.1
+  done
+  die "the DVD share did not start; see $STATE/logs/dvd.log"
+}
+
+stop_dvd() {
+  [[ -z ${DVD_PID:-} ]] || kill "$DVD_PID" 2>/dev/null || true
+  hdiutil detach -quiet "$STATE/dvd" 2>/dev/null || true
+}
+
+cmd_bundle() { # Pack everything the lab needs from the internet into one signed file; "lock" pins new versions first
+  local dir=$STATE/bundle bundle
+  [[ -x $AIRGAP_BUNDLE/bundle ]] || die "put github.com/NeshHari/airgap-bundle next to this folder, or set AIRGAP_BUNDLE"
+  if [[ ${1:-} == lock ]]; then "$AIRGAP_BUNDLE/bundle" lock "$ROOT/offline/list"; return; fi
+  bundle=$dir/lab-$(git -C "$ROOT" rev-parse --short "$GITOPS_BRANCH").tar
+  mkdir -p "$dir"
+  ln -sfn "$ROOT" "$dir/highly-available-kubernetes.git"
+  say "Saving the directory's image, which was built here and is not on the internet"
+  on dc1 sudo podman save --quiet --format=oci-archive localhost/directory:latest >"$dir/directory.tar"
+  {
+    cat "$ROOT/offline/list.lock"
+    echo "archive file://$dir/directory.tar $(openssl dgst -sha256 -r "$dir/directory.tar" | cut -d ' ' -f 1)"
+    echo "git $dir/highly-available-kubernetes.git $(git -C "$ROOT" rev-parse "$GITOPS_BRANCH") $GITOPS_BRANCH"
+  } >"$dir/lab.lock"
+  "$AIRGAP_BUNDLE/bundle" build "$dir/lab" "$bundle"
+}
+
+open_bundle() { # Check who made the bundle, then unpack it, unless that has been done
+  local dir=$STATE/offline
+  [[ -f ${LAB_BUNDLE:-} && -f ${LAB_TRUSTED_SIGNERS:-} ]] || die "set LAB_BUNDLE and LAB_TRUSTED_SIGNERS for an offline install"
+  if [[ -f $dir/signature ]] && cmp -s "$dir/signature" "$LAB_BUNDLE.sig"; then return; fi
+  [[ ! -e $dir ]] || die "$dir holds another bundle; move it away first"
+  mkdir -p "$dir/k3s"
+  "$AIRGAP_BUNDLE/open-bundle" "$LAB_BUNDLE" "$LAB_TRUSTED_SIGNERS" "$dir/opened"
+  # The names that K3s's Ansible roles look for.
+  (cd "$dir/opened" && ln files/k3s-arm64 images.tar "$dir/k3s/")
+  ln "$dir/opened/files/install.sh" "$dir/k3s/k3s-install.sh"
+  [[ -f $STATE/argocd-git-key ]] || ssh-keygen -q -t ed25519 -N '' -C "argocd read-only" -f "$STATE/argocd-git-key"
+  cp "$LAB_BUNDLE.sig" "$dir/signature"
+}
+
+cmd_provision() { # Configure every VM with Ansible
+  load_private
+  if [[ $LAB_OFFLINE == yes ]]; then open_bundle; fi
+  if [[ $LAB_OS == rhel ]]; then serve_dvd; fi
+  play site "$@"
+}
+cmd_verify() { play verify "$@"; }                # Check the cluster is healthy and redundant
+
+cmd_scan() { # Check every machine against a security guide: ./lab scan NAME
+  [[ ${1:-} =~ ^[a-z0-9-]+$ ]] || die "usage: ./lab scan NAME, such as before or after"
+  load_private
+  [[ $LAB_OS == rhel ]] || die "the guide on the DVD is for RHEL only"
+  serve_dvd
+  SCAN_LABEL=$1 SCAN_PROFILE=$SCAN_PROFILE play scan "${@:2}"
+  say "Reports are in $STATE/scans/$1"
+}
+
+rules_to_fix() { # rules_to_fix NODE SCAN: the rules that failed, without our exceptions, joined by commas
+  local scope=all
+  case $1 in cp*) scope='all servers containers' ;; dc*) scope='all containers' ;; esac
+  awk -v scopes="$scope" '
+    BEGIN { split(scopes, list, " "); for (i in list) wanted[list[i]] = 1 }
+    FNR == NR { if ($1 in wanted) for (i = 2; i <= NF; i++) skip[$i] = 1; next }
+    { gsub(/\r/, "") } # the scanner writes one after each label
+    $1 == "Rule" { rule = $2; sub(/.*content_rule_/, "", rule) }
+    $1 == "Result" && $2 == "fail" && !(rule in skip) { printf "%s%s", comma, rule; comma = "," }
+  ' "$ROOT/hardening/exceptions.txt" "$STATE/scans/$2/$(vm "$1").txt"
+}
+
+cmd_harden() { # Fix what a scan found, one machine at a time: ./lab harden SCAN [NODES]
+  local scan=${1:-} node nodes rules
+  [[ -n $scan && -f $STATE/scans/$scan/fixes.yml ]] || die "usage: ./lab harden SCAN [NODES], after ./lab scan SCAN"
+  load_private
+  nodes=${*:2}
+  serve_dvd
+  for node in ${nodes:-$LBS $CPS $STORES $DIRS}; do
+    rules=$(rules_to_fix "$node" "$scan")
+    [[ -n $rules ]] || { say "Nothing to fix on $(vm "$node")"; continue; }
+    say "Applying the fixes for $(tr ',' '\n' <<<"$rules" | wc -l | tr -d ' ') rules to $(vm "$node")"
+    play "$STATE/scans/$scan/fixes.yml" --become --limit "$(vm "$node")" --tags "$rules"
+    # A bad fix can lock us out or stop the machine from starting, so check both while we still can.
+    on "$node" 'sudo findmnt --verify >/dev/null && sudo sshd -t' ||
+      die "not restarting $(vm "$node"): its login or boot list is broken"
+    cmd_restart "$node"
+  done
+}
+
+cmd_restart() { # Restart machines one at a time, moving their work away first
+  local node helper
+  [[ $# -gt 0 ]] || die "usage: ./lab restart NODE..."
+  for node in "$@"; do
+    exists "$node" || die "there is no $(vm "$node")"
+    helper=cp1
+    [[ $node != cp1 ]] || helper=cp2
+    cmd_verify # every other copy must be healthy before this one goes away
+    if [[ $node == cp* ]]; then
+      say "Moving work off $(vm "$node")"
+      on "$helper" sudo /usr/local/bin/k3s kubectl drain "lima-$(vm "$node")" \
+        --ignore-daemonsets --delete-emptydir-data --timeout=300s
+    fi
+    say "Restarting $(vm "$node")"
+    limactl stop "$(vm "$node")" >/dev/null 2>&1
+    limactl start --tty=false "$(vm "$node")" >/dev/null 2>&1
+    if [[ $node == cp* ]]; then
+      on "$helper" sudo /usr/local/bin/k3s kubectl uncordon "lima-$(vm "$node")"
+    fi
+    cmd_verify
+  done
+}
+
+cmd_gitkey() { # Let Argo CD read this repo on GitHub, and only read it
+  need gh; need ssh-keygen
+  local key=$STATE/argocd-git-key
+  [[ -f $key ]] || ssh-keygen -q -t ed25519 -N '' -C "argocd read-only" -f "$key"
+  if [[ $(gh repo deploy-key list --repo "$GITOPS_REPO") == *"$(cut -d' ' -f2 "$key.pub")"* ]]; then
+    say "GitHub already has the key"
+  else
+    gh repo deploy-key add "$key.pub" --repo "$GITOPS_REPO" --title "Argo CD in the lab (read-only)"
+  fi
+}
+
+cmd_failover() { # Kill parts in turn and measure each outage: lb, haproxy, leader, follower, database, directory, cp1-3
+  local target
+  [[ $# -gt 0 ]] || die "usage: ./lab failover lb|haproxy|leader|follower|database|directory|cp1|dc1..."
+  for target in "$@"; do
+    [[ $target =~ ^(cp[123]|dc[12]|lb[12]?|haproxy|leader|follower|database|directory)$ ]] ||
+      die "cannot fail $target; choose lb, haproxy, leader, follower, database, directory or a machine"
+  done
+  # shellcheck source=tests/failover.sh
+  source "$ROOT/tests/failover.sh"
+  for target in "$@"; do
+    cmd_verify # never start a test on a cluster that has not recovered
+    run_failover "$target"
+  done
+}
+
+cmd_all() { # Do everything, from nothing to measured failover results
+  cmd_setup; cmd_gitkey; cmd_check; cmd_image; cmd_up; cmd_provision; cmd_verify
+  cmd_failover lb haproxy leader follower database directory
+}
+
+cmd_check() { # Lint and syntax-check everything, all at once
+  local out rc=0 pid name pids=''
+  out=$(mktemp -d)
+  cd "$ROOT"
+  bash -n lab tests/*.sh offline/*.sh
+  export PATH="$VENV/bin:$PATH" ANSIBLE_HOME="$STATE/ansible" ANSIBLE_COLLECTIONS_PATH="$STATE/collections"
+  for name in shellcheck yamllint ansible-lint; do need "$name"; done
+  shellcheck -x lab tests/*.sh offline/*.sh >"$out/shellcheck" 2>&1 & pids="$pids shellcheck:$!"
+  yamllint --strict . >"$out/yamllint" 2>&1 & pids="$pids yamllint:$!"
+  (cd ansible && ansible-lint --offline) >"$out/ansible-lint" 2>&1 & pids="$pids ansible-lint:$!"
+  play site --syntax-check >"$out/syntax" 2>&1 & pids="$pids syntax:$!"
+  bash tests/selftest.sh >"$out/selftest" 2>&1 & pids="$pids selftest:$!"
+  for name in $pids; do
+    pid=${name#*:} name=${name%%:*}
+    if wait "$pid"; then say "$name passed"; else rc=1; say "$name FAILED"; cat "$out/$name"; fi
+  done
+  rm -rf "$out"
+  return "$rc"
+}
+
+cmd_docs() { # Build the website from the docs folder
+  local site=$STATE/site
+  [[ -x $VENV/bin/zensical ]] || die "run ./lab setup first"
+  rm -rf "$site"; mkdir -p "$site"
+  cp -R "$ROOT/docs" "$ROOT/zensical.toml" "$site/"
+  # Pages link to code next to them in the repository, which the website doesn't have.
+  sed -i.bak "s|](\.\./|](https://github.com/$GITOPS_REPO/blob/main/|g" "$site"/docs/*.md
+  rm "$site"/docs/*.bak
+  (cd "$site" && "$VENV/bin/zensical" build --clean --strict)
+  say "The website is in $site/site"
+}
+
+cmd_status() { limactl list | awk -v p="$LAB_PREFIX-" 'NR == 1 || index($1, p) == 1'; } # Show the lab's VMs
+cmd_ssh() { on "${1:?usage: ./lab ssh NODE [COMMAND]}" "${@:2}"; }                       # Open a shell in a VM
+cmd_kubectl() { on cp1 sudo /usr/local/bin/k3s kubectl "$@"; }                           # Run kubectl on cp1
+
+cmd_stop() { # Switch the VMs off cleanly; ./lab up starts them again
+  local node
+  for node in $CPS $LBS $STORES $DIRS; do
+    if exists "$node"; then limactl stop "$(vm "$node")"; fi
+  done
+}
+
+cmd_down() { # Delete the lab's VMs (needs --yes)
+  [[ ${1:-} == --yes ]] || die "this deletes all $LAB_PREFIX VMs and their data; run ./lab down --yes"
+  local node
+  for node in $LBS $CPS $STORES $DIRS; do
+    if exists "$node"; then limactl delete --force "$(vm "$node")"; fi
+  done
+}
+
+cmd_backup() { play backup; } # Copy the login database and the cluster to the backup machine now
+
+cmd_restore() { # Bring back the newest backup: database or cluster
+  [[ ${1:-} =~ ^(database|cluster)$ ]] || die "usage: ./lab restore database|cluster"
+  play "restore_$1"
+}
+
+cmd_disaster() { # Destroy every copy on purpose, restore it and time that: database or cluster (needs --yes)
+  [[ ${1:-} =~ ^(database|cluster)$ && ${2:-} == --yes ]] ||
+    die "this destroys the live data; run ./lab disaster database|cluster --yes"
+  # shellcheck source=tests/failover.sh
+  source "$ROOT/tests/failover.sh"
+  # shellcheck source=tests/disaster.sh
+  source "$ROOT/tests/disaster.sh"
+  cmd_verify # never start a test on a lab that isn't healthy
+  "disaster_$1"
+  cmd_verify
+}
+
+cmd_help() {
+  printf 'Usage: ./lab COMMAND\n\n'
+  sed -nE 's/^cmd_([a-z]+)\(\) \{.*# (.*)$/  \1\t\2/p' "$ROOT/lab" | expand -t 14
+}
+
+# Sourcing this file loads the functions without running anything (see tests/selftest.sh).
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  command=${1:-help}
+  [[ $# -eq 0 ]] || shift
+  declare -F "cmd_$command" >/dev/null || die "unknown command: $command (try ./lab help)"
+  # Keep the Mac awake until this script ends, because sleep pauses every machine.
+  if command -v caffeinate >/dev/null; then caffeinate -is -w $$ & fi
+  "cmd_$command" "$@"
+  exit # so editing this file while it runs is harmless
+fi

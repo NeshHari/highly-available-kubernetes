@@ -1,0 +1,22 @@
+# Managed by Ansible. Refuses everything addressed to somewhere outside the lab, and counts it.
+table inet offline
+delete table inet offline
+table inet offline {
+  counter refused {}
+
+  chain leaving {
+    oifname != "{{ ansible_facts['default_ipv4']['interface'] }}" accept
+    ip daddr { {{ ansible_facts['default_ipv4']['network'] }}/{{ ansible_facts['default_ipv4']['prefix'] }}, 224.0.0.0/4, 255.255.255.255 } accept
+    ip6 daddr { fe80::/10, ff00::/8 } accept
+{% if inventory_hostname in groups['server'] %}
+    # K3s's own networks. What a server itself sends to a Kubernetes service is turned towards a
+    # container before this point, but still looks as if it were leaving.
+    ip daddr { 10.42.0.0/16, 10.43.0.0/16 } accept
+{% endif %}
+    counter name refused reject
+  }
+
+  # What programs on this machine send, and what its containers send through it.
+  chain own { type filter hook output priority filter; policy accept; jump leaving; }
+  chain containers { type filter hook forward priority filter; policy accept; jump leaving; }
+}

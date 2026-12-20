@@ -1,0 +1,40 @@
+---
+# Runs on one server: the cluster is shared, so once is enough.
+- name: Look for Argo CD
+  ansible.builtin.command: "{{ argocd_kubectl }} --namespace=argocd get deployment argocd-server"
+  register: argocd_installed
+  changed_when: false
+  failed_when: false
+
+# Only the first time. After that, Argo CD updates itself from Git.
+- name: Install Argo CD
+  when: argocd_installed.rc != 0
+  block:
+    - name: Copy its definition
+      ansible.builtin.copy:
+        src: "{{ argocd_definition }}"
+        dest: /root
+        mode: "0600"
+        directory_mode: "0700"
+
+    - name: Apply it
+      ansible.builtin.command: "{{ argocd_kubectl }} apply --server-side --force-conflicts --kustomize=/root/argocd"
+      register: argocd_apply
+      changed_when: true
+      retries: 5
+      delay: 5
+      until: argocd_apply.rc == 0
+
+- name: Give Argo CD its read-only key, and tell it what to install
+  ansible.builtin.command:
+    cmd: "{{ argocd_kubectl }} apply --filename=-"
+    stdin: "{{ lookup('ansible.builtin.template', item) }}"
+  loop:
+    - repository.yaml.j2
+    - platform.yaml.j2
+  register: argocd_config
+  changed_when: argocd_config.stdout is search('created|configured')
+  retries: 30
+  delay: 2
+  until: argocd_config.rc == 0
+  no_log: true

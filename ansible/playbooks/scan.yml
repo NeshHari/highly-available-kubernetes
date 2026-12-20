@@ -1,0 +1,72 @@
+---
+# Checks every machine against a public security guide. It changes nothing but installing the scanner.
+- name: Scan every machine
+  hosts: all
+  become: true
+  vars:
+    scan_label: "{{ lookup('ansible.builtin.env', 'SCAN_LABEL') }}"
+    scan_profile: "{{ lookup('ansible.builtin.env', 'SCAN_PROFILE') }}"
+    scan_guide: /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml
+    scan_report: /root/scan-report.html
+  roles:
+    - role: dvd_repo
+  tasks:
+    - name: Install the scanner and the guide
+      ansible.builtin.dnf:
+        name:
+          - openscap-scanner
+          - scap-security-guide
+        state: present
+
+    - name: Read which version of the guide this is
+      ansible.builtin.package_facts:
+
+    - name: Scan
+      ansible.builtin.command: oscap xccdf eval --profile {{ scan_profile }} --report {{ scan_report }} {{ scan_guide }}
+      register: scan_run
+      changed_when: false
+      # 2 means that it finished and some checks failed.
+      failed_when: scan_run.rc not in [0, 2]
+
+    - name: Keep the full report on this computer
+      ansible.builtin.fetch:
+        src: "{{ scan_report }}"
+        dest: "{{ lab_state }}/scans/{{ scan_label }}/{{ inventory_hostname }}.html"
+        flat: true
+
+    - name: Keep the list of checks on this computer
+      ansible.builtin.copy:
+        content: "{{ scan_run.stdout }}\n"
+        dest: "{{ lab_state }}/scans/{{ scan_label }}/{{ inventory_hostname }}.txt"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+    - name: Keep the fixes that come with the guide
+      ansible.builtin.fetch:
+        src: /usr/share/scap-security-guide/ansible/rhel10-playbook-{{ scan_profile }}.yml
+        dest: "{{ lab_state }}/scans/{{ scan_label }}/fixes.yml"
+        flat: true
+      when: inventory_hostname == ansible_play_hosts[0]
+
+    - name: Record the result
+      ansible.builtin.lineinfile:
+        path: "{{ playbook_dir }}/../../tests/results/hardening.jsonl"
+        line: "{{ scan_summary | to_json }}"
+        create: true
+        mode: "0644"
+      delegate_to: localhost
+      become: false
+      # One at a time, because they all write to the same file.
+      throttle: 1
+      vars:
+        scan_outcomes: "{{ scan_run.stdout | regex_findall('(?m)^Result\\s+(\\w+)') }}"
+        scan_summary:
+          date: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+          machine: "{{ inventory_hostname }}"
+          settings: "{{ scan_label }}"
+          profile: "{{ scan_profile }}"
+          guide: "{{ ansible_facts['packages']['scap-security-guide'][0]['version'] }}"
+          passed: "{{ scan_outcomes | select('eq', 'pass') | length }}"
+          failed: "{{ scan_outcomes | select('eq', 'fail') | length }}"
+          errors: "{{ scan_outcomes | select('in', ['error', 'unknown']) | length }}"

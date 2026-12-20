@@ -1,0 +1,9 @@
+# Temporary. Ansible removes this as soon as the restore ends.
+etcd-s3: true
+etcd-s3-endpoint: "{{ hostvars[groups['backup'][0]].ansible_host }}.internal:8333"
+etcd-s3-endpoint-ca: /etc/rancher/k3s/backup-ca.crt
+etcd-s3-access-key: cluster
+etcd-s3-secret-key: {{ lookup('ansible.builtin.file', lab_state ~ '/backup-key-cluster') | to_json }}
+etcd-s3-bucket: cluster
+etcd-s3-bucket-lookup-type: path
+etcd-s3-config-secret: ""

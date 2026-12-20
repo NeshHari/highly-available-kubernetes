@@ -1,0 +1,105 @@
+---
+# A realm for the company's staff. Their names, passwords and groups stay in the directory, which
+# works like Windows Active Directory; Keycloak only reads them and asks it to check each password.
+# The operator creates a realm once. To change this file's effect later, delete the realm first.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: company
+spec:
+  keycloakCRName: login
+  placeholders:
+    DIRECTORY_PASSWORD:
+      secret: {name: directory-reader, key: password}
+  realm:
+    realm: company
+    enabled: true
+    sslRequired: all
+    clients:
+      - clientId: failure-test
+        publicClient: true
+        standardFlowEnabled: false
+        directAccessGrantsEnabled: true
+        protocolMappers:
+          # Tells applications which directory groups a person is in.
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              claim.name: groups
+              full.path: "false"
+              access.token.claim: "true"
+    components:
+      org.keycloak.storage.UserStorageProvider:
+        - name: directory
+          providerId: ldap
+          config:
+            enabled: ["true"]
+            vendor: [ad]
+            editMode: [READ_ONLY]
+            importEnabled: ["true"]
+            # The load balancers pass this on to whichever directory server is healthy.
+            connectionUrl: ["ldaps://directory.keycloak.svc"]
+            useTruststoreSpi: [always]
+            # Never wait long for a dead server. Without reused connections, none can go stale.
+            connectionTimeout: ["2000"]
+            readTimeout: ["5000"]
+            connectionPooling: ["false"]
+            authType: [simple]
+            bindDn: ["keycloak@corp.hap.test"]
+            bindCredential: ["${DIRECTORY_PASSWORD}"]
+            usersDn: ["OU=Staff,DC=corp,DC=hap,DC=test"]
+            searchScope: ["2"]
+            userObjectClasses: ["person, organizationalPerson, user"]
+            usernameLDAPAttribute: [sAMAccountName]
+            rdnLDAPAttribute: [cn]
+            uuidLDAPAttribute: [objectGUID]
+            pagination: ["true"]
+            trustEmail: ["true"]
+          subComponents:
+            org.keycloak.storage.ldap.mappers.LDAPStorageMapper:
+              - name: username
+                providerId: user-attribute-ldap-mapper
+                config:
+                  user.model.attribute: [username]
+                  ldap.attribute: [sAMAccountName]
+                  read.only: ["true"]
+                  always.read.value.from.ldap: ["true"]
+              - name: email
+                providerId: user-attribute-ldap-mapper
+                config:
+                  user.model.attribute: [email]
+                  ldap.attribute: [mail]
+                  read.only: ["true"]
+                  always.read.value.from.ldap: ["true"]
+              - name: first name
+                providerId: user-attribute-ldap-mapper
+                config:
+                  user.model.attribute: [firstName]
+                  ldap.attribute: [givenName]
+                  read.only: ["true"]
+                  always.read.value.from.ldap: ["true"]
+              - name: last name
+                providerId: user-attribute-ldap-mapper
+                config:
+                  user.model.attribute: [lastName]
+                  ldap.attribute: [sn]
+                  read.only: ["true"]
+                  always.read.value.from.ldap: ["true"]
+              # Refuses people whose account is switched off or locked in the directory.
+              - name: account status
+                providerId: msad-user-account-control-mapper
+                config: {}
+              - name: groups
+                providerId: group-ldap-mapper
+                config:
+                  mode: [READ_ONLY]
+                  groups.dn: ["OU=Staff,DC=corp,DC=hap,DC=test"]
+                  group.object.classes: [group]
+                  group.name.ldap.attribute: [cn]
+                  membership.ldap.attribute: [member]
+                  membership.attribute.type: [DN]
+                  membership.user.ldap.attribute: [sAMAccountName]
+                  user.roles.retrieve.strategy: [LOAD_GROUPS_BY_MEMBER_ATTRIBUTE]
+                  preserve.group.inheritance: ["false"]
+                  drop.non.existing.groups.during.sync: ["false"]

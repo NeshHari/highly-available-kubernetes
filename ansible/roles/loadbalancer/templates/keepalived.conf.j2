@@ -1,0 +1,34 @@
+# {{ ansible_managed }}
+global_defs {
+    router_id {{ inventory_hostname }}
+    # Version 3 of the protocol is the one that allows intervals under a second.
+    vrrp_version 3
+}
+
+# Give up the virtual IP if HAProxy dies, not only if the machine does.
+vrrp_track_process haproxy_running {
+    process haproxy
+}
+
+vrrp_instance kubernetes_api {
+    # Both start as BACKUP with nopreempt, so a repaired machine doesn't cause a second outage.
+    state BACKUP
+    nopreempt
+    interface {{ ansible_facts['default_ipv4']['interface'] }}
+    virtual_router_id 51
+    priority {{ keepalived_priority }}
+    # The standby takes over after about three missed adverts.
+    advert_int 0.3
+    unicast_src_ip {{ ansible_facts['default_ipv4']['address'] }}
+    unicast_peer {
+{% for host in groups['loadbalancers'] | difference([inventory_hostname]) %}
+        {{ hostvars[host].ansible_facts['default_ipv4']['address'] }}
+{% endfor %}
+    }
+    virtual_ipaddress {
+        {{ lab_vip }}/24
+    }
+    track_process {
+        haproxy_running
+    }
+}

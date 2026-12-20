@@ -1,0 +1,89 @@
+# Rules from the security guide that ./lab harden leaves alone, and why.
+# Each line is "all", "servers" (the Kubernetes servers) or "containers" (every machine that runs
+# containers: those and the directory servers), followed by rules.
+
+# Pods send traffic to each other through the server they run on.
+servers sysctl_net_ipv4_conf_all_forwarding sysctl_net_ipv6_conf_all_forwarding
+servers sysctl_net_ipv4_ip_forward
+servers sysctl_net_ipv4_conf_default_forwarding sysctl_net_ipv6_conf_default_forwarding
+
+# Containers keep their files on this kind of file system.
+containers kernel_module_overlayfs_disabled
+
+# Would make NetworkManager take over the network interfaces that K3s creates for containers.
+# On the others it only wants SSH listed in the zone for the machine's own traffic, where everything
+# is allowed already. The firewall lets SSH in on every machine.
+all firewalld_sshd_port_enabled
+
+# These look inside containers, whose files belong to users that exist only there.
+containers dir_perms_world_writable_root_owned dir_perms_world_writable_sticky_bits
+containers file_permissions_ungroupowned no_files_unowned_by_user
+containers no_files_or_dirs_ungroupowned no_files_or_dirs_unowned_by_user
+containers file_permissions_unauthorized_world_writable
+
+# Allows only programs on a fixed list. It would block containers and Ansible.
+all fapolicy_default_deny package_fapolicyd_installed service_fapolicyd_enabled
+
+# Stops the machine when its audit log fills up or fails. All machines fill up at about the same
+# pace, so this could stop every copy at once.
+all audit_rules_system_shutdown auditd_data_retention_admin_space_left_action
+all auditd_data_disk_full_action
+
+# Never deletes old audit logs, so the disk would fill up. Here the oldest file makes room for the newest.
+all auditd_data_retention_max_log_file_action
+
+# Asks for a password with every sudo. Ansible logs in with a key, and no account has a password.
+all sudo_remove_nopasswd sudo_require_reauthentication sudoers_validate_passwd selinux_context_elevation_for_sudo
+
+# Disables logins for accounts numbered below 1000. Lima numbers its login account like the one on
+# the Mac (501), so this locked us out of the first machine we tried it on.
+all no_shelllogin_for_systemaccounts
+
+# The only other disk is the one Lima sets the machine up with, and it must stay out of the boot list.
+all mount_option_nodev_nonroot_local_partitions
+
+# FIPS mode has to be chosen when RHEL is installed, and would reject the key that logs in here.
+all configure_crypto_policy sysctl_crypto_fips_enabled
+all harden_sshd_ciphers_openssh_conf_crypto_policy harden_sshd_ciphers_opensshserver_conf_crypto_policy
+all harden_sshd_macs_openssh_conf_crypto_policy harden_sshd_macs_opensshserver_conf_crypto_policy
+
+# The guide wants the US government's own login banner and time servers.
+all banner_etc_issue chronyd_server_directive
+
+# Hardware these virtual machines don't have: smart cards, USB devices and an x86 processor.
+all configure_opensc_card_drivers install_smartcard_packages package_opensc_installed
+all package_pcsc-lite_installed package_pcsc-lite-ccid_installed socket_pcscd_enabled
+all sssd_certificate_verification sssd_enable_certmap sssd_enable_smartcards
+all package_usbguard_installed service_usbguard_enabled usbguard_generate_policy
+all grub2_pti_argument
+
+# Adds a mail server or a VPN to every machine. Nothing here uses them, and they would need patching.
+all package_postfix_installed package_s-nail_installed postfix_client_configure_mail_alias
+all aide_scan_notification auditd_data_retention_space_left_action package_libreswan_installed
+
+# Needs a central log server, which this lab doesn't have yet.
+all rsyslog_remote_loghost package_rsyslog-gnutls_installed package_systemd-journal-remote_installed
+
+# The two profiles we scan with disagree here. STIG wants rsyslog running and the login message read
+# from /etc/issue; CIS wants only one logging service and the message from /etc/issue.net. We follow
+# STIG. Both files hold the same message.
+all ensure_journald_and_rsyslog_not_active_together sshd_enable_warning_banner_net
+
+# Here we follow CIS, which lets only root read the files for scheduled jobs. STIG wants them the way
+# RHEL installs them, readable by everyone.
+all file_permissions_cron_not_modified
+
+# Wants root to have a password, for repairs at the console. Here root has none and can't log in at all.
+all ensure_root_password_configured
+
+# Separate disk areas have to be created when RHEL is installed. Worth adding to the kickstart file.
+all partition_for_home partition_for_tmp partition_for_var
+all partition_for_var_log partition_for_var_log_audit partition_for_var_tmp
+
+# A password for editing the boot menu, which the guide can't choose for us. Reaching that menu here
+# already takes control of the Mac.
+all grub2_password grub2_admin_username
+
+# Wants a list of every account that may exist, and a second DNS server. Lima adds its own account
+# and provides one DNS server.
+all accounts_authorized_local_users network_configure_name_resolution

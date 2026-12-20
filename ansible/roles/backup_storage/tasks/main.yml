@@ -1,0 +1,133 @@
+---
+# Backups live on a machine of their own, so losing the whole cluster doesn't lose them too.
+- name: Create the SeaweedFS account
+  ansible.builtin.user:
+    name: seaweedfs
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Create the SeaweedFS folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: seaweedfs
+    mode: "0750"
+  loop:
+    - {path: /etc/seaweedfs, owner: root}
+    - {path: /var/lib/seaweedfs, owner: seaweedfs}
+    - {path: "/opt/seaweedfs-{{ backup_storage_version }}", owner: root}
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Download SeaweedFS
+  ansible.builtin.get_url:
+    url: "https://github.com/seaweedfs/seaweedfs/releases/download/{{ backup_storage_version }}/linux_arm64.tar.gz"
+    dest: "/opt/seaweedfs-{{ backup_storage_version }}/weed.tar.gz"
+    checksum: "sha256:{{ backup_storage_sha256 }}"
+    mode: "0644"
+  when: lab_offline_dir | length == 0
+
+- name: Take SeaweedFS from the offline bundle
+  ansible.builtin.copy:
+    src: "{{ lab_offline_dir }}/opened/files/linux_arm64.tar.gz"
+    dest: "/opt/seaweedfs-{{ backup_storage_version }}/weed.tar.gz"
+    mode: "0644"
+  when: lab_offline_dir | length > 0
+
+- name: Unpack SeaweedFS
+  ansible.builtin.unarchive:
+    src: "/opt/seaweedfs-{{ backup_storage_version }}/weed.tar.gz"
+    dest: /usr/local/bin
+    remote_src: true
+    include: [weed]
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart SeaweedFS
+
+- name: Install the access keys
+  ansible.builtin.template:
+    src: s3.json.j2
+    dest: /etc/seaweedfs/s3.json
+    owner: root
+    group: seaweedfs
+    mode: "0640"
+  no_log: true
+  notify: Restart SeaweedFS
+
+- name: Install the certificate
+  ansible.builtin.copy:
+    src: "{{ lab_state }}/backup-{{ item }}"
+    dest: "/etc/seaweedfs/{{ item }}"
+    owner: root
+    group: seaweedfs
+    mode: "0640"
+  loop:
+    - tls.crt
+    - tls.key
+  no_log: true
+  notify: Restart SeaweedFS
+
+- name: Install the authority that signed the certificate
+  ansible.builtin.copy:
+    src: "{{ lab_state }}/ca.crt"
+    dest: /etc/seaweedfs/ca.crt
+    mode: "0644"
+
+- name: Install the service
+  ansible.builtin.template:
+    src: seaweedfs.service.j2
+    dest: /etc/systemd/system/seaweedfs.service
+    mode: "0644"
+  notify: Restart SeaweedFS
+
+- name: Let only the Kubernetes servers reach the backups
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family="ipv4" source address="{{ hostvars[item].ansible_facts['default_ipv4']['address'] }}"
+      port port="{{ backup_storage_port }}" protocol="tcp" accept
+    state: enabled
+    permanent: true
+    immediate: true
+  loop: "{{ groups['server'] }}"
+
+- name: Start SeaweedFS
+  ansible.builtin.systemd_service:
+    name: seaweedfs
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Apply changes before using it
+  ansible.builtin.meta: flush_handlers
+
+# It refuses us, because we show no key. That still proves it is up and has the right certificate.
+- name: The storage answers over an encrypted connection
+  ansible.builtin.uri:
+    url: "https://{{ ansible_host }}.internal:{{ backup_storage_port }}/"
+    ca_path: /etc/seaweedfs/ca.crt
+    status_code: 403
+  register: backup_storage_answer
+  retries: 30
+  delay: 1
+  until: backup_storage_answer is succeeded
+
+- name: Create the buckets
+  ansible.builtin.shell:
+    cmd: |
+      set -o pipefail
+      buckets=$(echo s3.bucket.list | weed shell -master=127.0.0.1:9333)
+      grep -qw '{{ item }}' <<<"$buckets" && exit 0
+      echo 's3.bucket.create -name {{ item }}' | weed shell -master=127.0.0.1:9333
+      echo CREATED
+    executable: /bin/bash
+  environment:
+    PATH: /usr/local/bin:/usr/bin:/bin
+  loop: "{{ backup_storage_buckets }}"
+  register: backup_storage_bucket
+  changed_when: "'CREATED' in backup_storage_bucket.stdout"
+  retries: 20
+  delay: 2
+  until: backup_storage_bucket.rc == 0

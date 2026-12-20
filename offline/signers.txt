@@ -1,0 +1,5 @@
+# Who must have signed an image before ./lab bundle accepts it: the start of its name, who, and who
+# vouches for them. The other makers don't sign this way, so those images are only pinned.
+quay.io/argoproj/argocd: ^https://github.com/argoproj/argo-cd/\.github/workflows/image-reuse\.yaml@refs/tags/v https://token.actions.githubusercontent.com
+ghcr.io/cloudnative-pg/cloudnative-pg: ^https://github.com/cloudnative-pg/cloudnative-pg/\.github/workflows/ https://token.actions.githubusercontent.com
+ghcr.io/cloudnative-pg/postgresql: ^https://github.com/cloudnative-pg/postgres-containers/\.github/workflows/ https://token.actions.githubusercontent.com

@@ -1,0 +1,9 @@
+---
+# Signs the lab's certificates. ./lab setup creates its key, which never reaches Git.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: platform-ca
+spec:
+  ca:
+    secretName: platform-ca

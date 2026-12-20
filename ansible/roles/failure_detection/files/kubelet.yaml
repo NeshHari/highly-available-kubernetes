@@ -1,0 +1,6 @@
+---
+# Each server reports that it is alive every 2 seconds (a quarter of this), instead of every 10.
+# inventory/group_vars/k3s_cluster.yml sets how long the others wait before they call it dead.
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+nodeLeaseDurationSeconds: 8

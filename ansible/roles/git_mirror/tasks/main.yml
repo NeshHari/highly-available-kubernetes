@@ -1,0 +1,73 @@
+---
+# Only with LAB_OFFLINE=yes: Argo CD can't reach GitHub, so both load balancers hold a copy of the
+# repository. Argo CD asks the virtual IP, so it can still read Git when one of them is down.
+- name: Write down which machines Argo CD may trust as its Git server
+  ansible.builtin.copy:
+    dest: "{{ lab_offline_dir }}/known_hosts"
+    content: |
+      {% for host in groups['loadbalancers'] %}
+      {{ lab_vip }} ssh-ed25519 {{ hostvars[host].ansible_facts['ssh_host_key_ed25519_public'] }}
+      {% endfor %}
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Make the copy of this repository that needs no internet
+  ansible.builtin.command:
+    argv:
+      - "{{ playbook_dir }}/../../offline/localize.sh"
+      - "{{ lab_offline_dir }}/opened"
+      - "{{ gitops_branch }}"
+      - "{{ lab_offline_dir }}/known_hosts"
+      - "{{ lab_offline_dir }}"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: git_mirror_local
+  changed_when: git_mirror_local.stdout == 'changed'
+
+- name: Install Git
+  ansible.builtin.dnf:
+    name: git-core
+    state: present
+
+- name: Create an account that can do nothing but serve Git
+  ansible.builtin.user:
+    name: git
+    shell: /usr/bin/git-shell
+    password: "*"
+
+- name: Let only Argo CD's key in, and only to read
+  ansible.posix.authorized_key:
+    user: git
+    key: "{{ lookup('ansible.builtin.file', lab_state ~ '/argocd-git-key.pub') }}"
+    key_options: restrict,command="git-upload-pack '/home/git/{{ git_mirror_name }}.git'"
+    exclusive: true
+
+- name: Copy the repository
+  ansible.builtin.copy:
+    src: "{{ lab_offline_dir }}/repository.bundle"
+    dest: /home/git/repository.bundle
+    owner: git
+    group: git
+    mode: "0600"
+  register: git_mirror_bundle
+
+# Ansible's own Git module can't create an empty repository or read from a bundle.
+- name: Create an empty repository to put it in
+  ansible.builtin.command: # noqa: command-instead-of-module
+    cmd: "git init --quiet --bare --initial-branch={{ gitops_branch }} /home/git/{{ git_mirror_name }}.git"
+    creates: "/home/git/{{ git_mirror_name }}.git/HEAD"
+  become: true
+  become_user: git
+
+- name: Take over what is in the copy
+  ansible.builtin.command: # noqa: command-instead-of-module
+    cmd: >-
+      git -C /home/git/{{ git_mirror_name }}.git fetch --quiet --force /home/git/repository.bundle
+      refs/heads/{{ gitops_branch }}:refs/heads/{{ gitops_branch }}
+  become: true
+  become_user: git
+  when: git_mirror_bundle is changed # noqa: no-handler
+  changed_when: true

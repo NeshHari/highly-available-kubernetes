@@ -1,0 +1,30 @@
+---
+# The login service: Keycloak on three servers, and its PostgreSQL database on the same three.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: keycloak
+resources:
+  - namespace.yaml
+  - https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/keycloaks.k8s.keycloak.org-v1.yml
+  - https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/keycloakrealmimports.k8s.keycloak.org-v1.yml
+  - https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/keycloakoidcclients.k8s.keycloak.org-v1.yml
+  - https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/keycloaksamlclients.k8s.keycloak.org-v1.yml
+  - https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/kubernetes.yml
+  - certificates.yaml
+  - database.yaml
+  - backup.yaml
+  - keycloak.yaml
+  - realm.yaml
+  - company.yaml
+  - route.yaml
+patches:
+  - target: {kind: Deployment, name: keycloak-operator}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+      # The operator's default asks the public registry every time a Keycloak starts, so none could
+      # start while that registry is down, even with the image already on the server.
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: kc.operator.keycloak.image-pull-policy, value: IfNotPresent}

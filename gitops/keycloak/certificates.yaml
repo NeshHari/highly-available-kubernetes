@@ -1,0 +1,31 @@
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: login-web
+spec:
+  secretName: login-web
+  dnsNames:
+    - login.hap.test
+  issuerRef:
+    kind: ClusterIssuer
+    name: platform-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: login-db-server
+spec:
+  secretName: login-db-server
+  secretTemplate:
+    labels:
+      # PostgreSQL picks up a renewed certificate without a restart.
+      cnpg.io/reload: ""
+  dnsNames:
+    - login-db-rw
+    - login-db-rw.keycloak
+    - login-db-rw.keycloak.svc
+    - login-db-rw.keycloak.svc.cluster.local
+  issuerRef:
+    kind: ClusterIssuer
+    name: platform-ca

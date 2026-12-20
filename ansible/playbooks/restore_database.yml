@@ -1,0 +1,121 @@
+---
+# Replaces the login database with the newest copy on the backup machine.
+# If this stops halfway, Argo CD stays paused, so it can't create an empty database instead.
+- name: Restore the login database
+  hosts: server[0]
+  become: true
+  vars:
+    restore_kubectl: /usr/local/bin/k3s kubectl --namespace=keycloak
+    restore_definition: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../gitops/keycloak/database.yaml') | from_yaml }}"
+    restore_plugin: barman-cloud.cloudnative-pg.io
+  tasks:
+    # A variable would be worked out again, with a new time, wherever it is used. A fact is not.
+    - name: Note the time, to name things after
+      ansible.builtin.set_fact:
+        restore_stamp: "{{ now(utc=true, fmt='%Y%m%d%H%M%S') }}"
+
+    # Each database writes to a folder of its own, so a restored one never overwrites its own source.
+    - name: Find the folder with the newest backup
+      ansible.builtin.command: "{{ restore_kubectl }} get objectstore backups -o json"
+      register: restore_store
+      changed_when: false
+
+    - name: There is a backup to restore
+      ansible.builtin.assert:
+        that: restore_windows | length > 0
+        fail_msg: the backup machine has no finished backup
+      vars:
+        restore_windows: "{{ (restore_store.stdout | from_json).status.serverRecoveryWindow | default({}) }}"
+
+    - name: Choose it
+      ansible.builtin.set_fact:
+        restore_source: >-
+          {{ ((restore_store.stdout | from_json).status.serverRecoveryWindow | dict2items
+              | selectattr('value.lastSuccessfulBackupTime', 'defined')
+              | sort(attribute='value.lastSuccessfulBackupTime') | last).key }}
+
+    - name: Pause Argo CD for the login service
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - --namespace=argocd
+          - patch
+          - application
+          - keycloak
+          - --type=merge
+          - '--patch={"spec":{"syncPolicy":{"automated":null}}}'
+      changed_when: true
+
+    - name: Remove what is left of the old database
+      ansible.builtin.command: "{{ restore_kubectl }} delete cluster.postgresql.cnpg.io login-db --ignore-not-found --timeout=120s"
+      register: restore_delete
+      changed_when: "'deleted' in restore_delete.stdout"
+
+    - name: Wait until its disks are gone
+      ansible.builtin.command: "{{ restore_kubectl }} get pods,pvc --selector=cnpg.io/cluster=login-db -o name"
+      register: restore_leftovers
+      changed_when: false
+      retries: 120
+      delay: 1
+      until: restore_leftovers.stdout | trim | length == 0
+
+    # Created in Argo CD's name, so that Argo CD can put back the settings in Git afterwards. Those
+    # say how to create an empty database, which no longer matters once this one exists.
+    - name: Create the database from the backup
+      ansible.builtin.command:
+        cmd: "{{ restore_kubectl }} apply --server-side --force-conflicts --field-manager=argocd-controller --filename=-"
+        stdin: "{{ restore_definition | combine({'spec': restore_definition.spec | combine(restore_changes)}) | to_json }}"
+      vars:
+        restore_changes:
+          bootstrap:
+            recovery: {source: backup, database: keycloak, owner: keycloak, secret: {name: login-db-owner}}
+          externalClusters:
+            - name: backup
+              plugin:
+                name: "{{ restore_plugin }}"
+                parameters: {barmanObjectName: backups, serverName: "{{ restore_source }}"}
+          plugins:
+            - name: "{{ restore_plugin }}"
+              isWALArchiver: true
+              parameters: {barmanObjectName: backups, serverName: "login-db-{{ restore_stamp }}"}
+      changed_when: true
+
+    - name: Wait for all three copies
+      ansible.builtin.command: "{{ restore_kubectl }} wait --for=condition=Ready cluster.postgresql.cnpg.io/login-db --timeout=900s"
+      changed_when: false
+
+    # Until this finishes, the newest full copy is the one we just restored from.
+    - name: Start a full backup of the restored database
+      ansible.builtin.command:
+        cmd: "{{ restore_kubectl }} apply --server-side --field-manager=restore --filename=-"
+        stdin: "{{ restore_backup | to_json }}"
+      vars:
+        restore_backup:
+          apiVersion: postgresql.cnpg.io/v1
+          kind: Backup
+          metadata: {name: "restored-{{ restore_stamp }}"}
+          spec:
+            cluster: {name: login-db}
+            method: plugin
+            pluginConfiguration: {name: "{{ restore_plugin }}"}
+      changed_when: true
+
+    - name: Wait for that backup
+      ansible.builtin.command: >-
+        {{ restore_kubectl }} wait --for=jsonpath={.status.phase}=completed
+        backup.postgresql.cnpg.io/restored-{{ restore_stamp }} --timeout=600s
+      changed_when: false
+
+    - name: Let Argo CD look after the login service again
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - --namespace=argocd
+          - patch
+          - application
+          - keycloak
+          - --type=merge
+          - '--patch={"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+      changed_when: true

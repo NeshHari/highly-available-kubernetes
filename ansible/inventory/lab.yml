@@ -1,0 +1,25 @@
+---
+all:
+  children:
+    loadbalancers:
+      hosts:
+        hap-lb1:
+          keepalived_priority: 110
+        hap-lb2:
+          keepalived_priority: 100
+    backup:
+      hosts:
+        hap-backup:
+    directory:
+      hosts:
+        hap-dc1:
+        hap-dc2:
+    k3s_cluster:
+      children:
+        server:
+          hosts:
+            hap-cp1:
+            hap-cp2:
+            hap-cp3:
+        agent:
+          hosts: {}
