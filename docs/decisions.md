@@ -28,7 +28,7 @@ Every choice here has a price. These tables give the reason for each one and wha
 | Decision | Why | Trade-off |
 |---|---|---|
 | Three PostgreSQL copies, and a write counts only once two have it | Losing a server never loses a confirmed write | Every write waits for a second server |
-| The database's lock and the controllers keep their default limits (10 and 15 seconds) | When an etcd leader dies, a write can hang for 7 seconds. With a limit of 6, a healthy database shut itself down | Moving the main database takes longer |
+| The database's lock and the controllers keep their default limits (10 and 15 seconds) | A shorter limit caused a healthy database to shut down during an etcd election | Moving the main database takes longer |
 | The database and its operator use the Kubernetes API on their own server | Losing another server can't cut them off | If K3s on that server stops, so does their access |
 
 ## Logging in

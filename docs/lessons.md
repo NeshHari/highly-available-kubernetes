@@ -1,7 +1,7 @@
 # What broke
 
-On paper this platform was highly available from the start, with two or three of every machine. Then the tests began. These are
-the ten problems they turned up, the worst ones first.
+The database was back. Keycloak still couldn’t log anyone in. That was one of ten faults I found by stopping machines
+and checking what users could still do. The [tests themselves](#tests-that-were-wrong) also needed fixing.
 
 ## The day nobody could log in
 
@@ -33,10 +33,10 @@ server, because it notices a dead one long before Kubernetes does.
 Moving the main database takes a while, so the first idea was to shorten the limits. It worked, and logins came back sooner.
 Then a test killed an etcd leader on a server that had nothing to do with the database, and logins stopped anyway.
 
-The main copy of the database has to renew its lock through Kubernetes every few seconds, and stops itself if it can't. While
-etcd picks a new leader, one renewal can hang for 7 seconds. The shortened limit was 6.
+The main copy of the database has to renew its lock through Kubernetes every few seconds, and stops itself if it can't. During the election,
+a renewal took longer than the shortened limit.
 
-The default of 10 seconds is back, and so is the longer failover.
+I restored the default limit and accepted the longer pause during database failover.
 
 ## Signed-in users who got stuck
 

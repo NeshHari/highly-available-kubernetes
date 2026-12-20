@@ -1,8 +1,11 @@
 # Security
 
+I hardened one machine at a time and tested a login after each restart. The [remaining risks](#what-is-still-missing)
+include unencrypted backups on disk and a plain HTTP hop inside the cluster.
+
 ## Hardening
 
-`./lab scan` checks every machine against the security guide that ships with RHEL, using OpenSCAP. `./lab harden` then applies
+`./lab scan` runs an OpenSCAP scan on each machine using the guide supplied with RHEL. `./lab harden` then applies
 the guide's own fixes for whatever failed. The guide has several checklists, and the machines are hardened against two of them.
 
 First STIG, with 405 checks:
