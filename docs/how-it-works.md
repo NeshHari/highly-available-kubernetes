@@ -12,7 +12,7 @@ Three **servers** run Kubernetes. All three are equal: each holds a full copy of
 knows, and each runs its own Traefik, Keycloak and PostgreSQL. Three is the smallest number that survives losing one,
 because etcd and PostgreSQL both need a second machine to confirm a write.
 
-Two **directory servers** hold the staff accounts, and one **backup machine** holds copies of everything that can't be
+Two **directory servers** hold the staff accounts, and one **backup server** holds copies of everything that can't be
 rebuilt. These sit outside the cluster on purpose. If Kubernetes breaks completely, the accounts and the backups are still
 there to rebuild it with.
 
@@ -33,10 +33,10 @@ there to rebuild it with.
 3. Traefik prefers the Keycloak on its own server. That keeps the number of machines involved in one login small.
 4. For staff, Keycloak asks a directory server whether the password is right. The question goes back through the load
    balancers, so a dead directory server is skipped here too. Keycloak never stores the password.
-5. Keycloak saves the login in the main copy of PostgreSQL. That copy waits until a second server has it as well.
+5. Keycloak saves the login in the PostgreSQL primary. The primary waits until a second server has it as well.
 6. Only then does the browser get its answer. This is why a login that you saw succeed is still there after a crash.
 
-Step 5 is also the weak spot. There is only one main copy at a time, and replacing it safely takes
+Step 5 is also the weak spot. There is only one primary at a time, and replacing it safely takes
 [some patience](failures.md#why-the-database-waits).
 
 ## Where state lives

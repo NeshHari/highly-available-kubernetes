@@ -6,7 +6,7 @@ and checking what users could still do. The [tests themselves](#tests-that-were-
 ## The day nobody could log in
 
 Normally, logins come back once another copy of the database takes over. One time they didn't, long after it had.
-Another time, one of the three Keycloaks got stuck while the others were fine.
+Another time, one of the three Keycloak instances got stuck while the others were fine.
 
 Keycloak keeps a pool of open database connections, and every 2 minutes a single maintenance thread checks the idle ones.
 Keycloak does limit how long it waits for an answer, but the limit only starts once a connection has been used. When the
@@ -14,7 +14,7 @@ database's server died just before a check, the thread ended up waiting on a con
 takes very long to give up on one of those. Nothing opened new connections in the meantime, and a
 [known bug in the pool](https://github.com/agroal/agroal/issues/214) made waiting logins spin instead of failing.
 
-To prove it, the kill was timed to one second before the check. Without a limit, one of the two surviving Keycloaks got stuck
+To prove it, the kill was timed to one second before the check. Without a limit, one of the two surviving Keycloak instances got stuck
 (1 run). With one, none did (3 runs). The fix is a single database setting in
 [keycloak.yaml](../gitops/keycloak/keycloak.yaml), `socketTimeout=2`, which counts from the moment a connection is opened.
 
@@ -30,17 +30,17 @@ server, because it notices a dead one long before Kubernetes does.
 
 ## The healthy database that shut itself down
 
-Moving the main database takes a while, so the first idea was to shorten the limits. It worked, and logins came back sooner.
+Moving the PostgreSQL primary takes a while, so the first idea was to shorten the limits. It worked, and logins came back sooner.
 Then a test killed an etcd leader on a server that had nothing to do with the database, and logins stopped anyway.
 
-The main copy of the database has to renew its lock through Kubernetes every few seconds, and stops itself if it can't. During the election,
+The PostgreSQL primary has to renew its lock through Kubernetes every few seconds, and stops itself if it can't. During the election,
 a renewal took longer than the shortened limit.
 
 I restored the default limit and accepted the longer pause during database failover.
 
 ## Signed-in users who got stuck
 
-With one of the three Keycloaks dead, new logins carried on as if nothing had happened. Some people who were already signed in
+With one of the three Keycloak instances offline, new logins carried on as if nothing had happened. Some people who were already signed in
 got no answer for a long time.
 
 By default, Keycloak caches each session on a few of its copies, and the survivors kept asking the dead one. Its `stateless`

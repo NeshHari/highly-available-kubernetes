@@ -275,7 +275,7 @@ def machines():
     p = Picture(
         "machines", 786, "The eight machines and what runs on each",
         "Two load balancers share one address. Behind them, three servers each run Traefik, Keycloak, PostgreSQL and etcd."
-        " Below, outside the cluster: two directory servers and a backup machine.",
+        " Below, outside the cluster: two directory servers and a backup server.",
     )  # fmt: skip
     p.cable([(480, 66), (480, 86), (300, 86), (300, 112)])
     p.cable([(490, 86), (660, 86), (660, 112)], SOFT, dash="7 6", width=2.5)
@@ -296,7 +296,7 @@ def machines():
     rows = [
         ("sign", "Traefik", ("", "", ""), (1, 1, 1)),
         ("key", "Keycloak", ("", "", ""), (1, 1, 1)),
-        ("database", "PostgreSQL", ("Main copy", "Replica", "Replica"), (1, 0, 0)),
+        ("database", "PostgreSQL", ("Primary", "Replica", "Replica"), (1, 0, 0)),
         ("trio", "etcd", ("Follower", "Leader", "Follower"), (0, 1, 0)),
     ]
     for column, name in enumerate(("cp1", "cp2", "cp3")):
@@ -335,7 +335,7 @@ def machines():
 def login_path():
     lanes = [
         ("window", "Browser"), ("split", "Load balancer"), ("sign", "Traefik"), ("key", "Keycloak"),
-        ("person", "Directory server"), ("database", "PostgreSQL main copy"), ("database", "PostgreSQL replica"),
+        ("person", "Directory server"), ("database", "PostgreSQL primary"), ("database", "PostgreSQL replica"),
     ]  # fmt: skip
     xs = [122 + 127 * number for number in range(len(lanes))]
     steps = [  # the numbers match the list on the page. Then: from, to, text, is an answer
@@ -355,7 +355,7 @@ def login_path():
     p = Picture(
         "login-path", height, "What happens during one staff login",
         "The browser asks the load balancer, which passes it to Traefik and Keycloak on one server. Keycloak asks a directory"
-        " server about the password, saves the login in PostgreSQL's main copy, which waits for a replica, and answers.",
+        " server about the password, saves the login in the PostgreSQL primary, which waits for a replica, and answers.",
     )  # fmt: skip
     groups = {}
     for number, step in enumerate(steps):
@@ -385,16 +385,16 @@ def login_path():
 
 def takeover():
     p = Picture(
-        "takeover", 300, "What happens, in order, when the server with the main database dies",
-        "The main copy stops. Kubernetes makes sure that the server is dead. The replica waits until the old lock has run out."
+        "takeover", 300, "What happens, in order, when the server hosting the PostgreSQL primary dies",
+        "The primary stops responding. Kubernetes waits for a response. The replica waits until the old lock has run out."
         " Then the replica takes charge, and Keycloak reconnects. The second and third steps are waiting.",
     )  # fmt: skip
     p.say(30, 46, "Waiting first, then work", 24, 600)
     for number, (icon, name, notes, fill, ink) in enumerate((
-        ("server", "It stops", ["The main copy", "falls silent."], RED, WHITE),
+        ("server", "It stops", ["The primary", "falls silent."], RED, WHITE),
         ("loop", "Is it dead?", ["Kubernetes waits", "for it to answer."], "url(#stripes)", "#11111B"),
         ("key", "Is it alone?", ["The replica waits", "for the old lock."], "url(#stripes)", "#11111B"),
-        ("database", "It takes over", ["Now there is one", "main copy again."], BLUE, WHITE),
+        ("database", "It takes over", ["The replica is", "now the primary."], BLUE, WHITE),
         ("person", "Logins work", ["Keycloak", "reconnects."], BLUE, WHITE),
     )):  # fmt: skip
         x = 30 + number * 184
@@ -462,7 +462,7 @@ def changes():
 
 def backups():
     p = Picture(
-        "Backups", 436, "What is copied to the backup machine, and how it comes back",
+        "Backups", 436, "What is copied to the backup server, and how it comes back",
         "PostgreSQL sends every change within a minute and a full copy each night. etcd sends a copy each hour. Restoring the"
         " database starts from the last full copy and repeats every change since.",
     )  # fmt: skip

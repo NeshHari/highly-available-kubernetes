@@ -23,18 +23,18 @@ Afterwards, every login and every write that was confirmed is checked again, to 
 | Only the HAProxy program | Keepalived notices, and gives the address away | The same |
 | A server with no special job | Nothing has to. The other two have all the parts | Next to nothing |
 | The server leading etcd | The other two choose a new leader | Changes to Kubernetes pause briefly |
-| The server with the main database | A replica, once it is safe | Logins pause until then |
+| The server hosting the PostgreSQL primary | A replica, once it is safe | Logins pause until then |
 
 After each restart, the machine rejoined the platform without manual changes.
 
 ## Why the database waits
 
-![What happens, in order, when the server with the main database dies](pictures/takeover.svg)
+![What happens, in order, when the server hosting the PostgreSQL primary dies](pictures/takeover.svg)
 
 Nobody can tell a dead server from one that is only cut off. If a replica took over too early, both could accept writes, and
 one set would have to be thrown away.
 
-The main copy therefore holds a lock, and has to keep renewing it. If it can't, it shuts itself down. The replica waits until
+The PostgreSQL primary must keep renewing its lock. If it can't, it shuts itself down. The replica waits until
 that lock has certainly run out. Only then can it be sure of being alone.
 
 Most of the pause is this kind of waiting, and not work. Shorter limits do cut it. They also made a perfectly healthy database
@@ -53,7 +53,7 @@ way. That makes the pause longer.
 | The server running DNS dies | No lookups until Kubernetes moved it | A copy of DNS on every server |
 | The server routing web traffic dies | No web pages until Kubernetes moved it | A web router on every server, behind HAProxy |
 | Any Keycloak dies | Some signed-in users got stuck | Login state is only in the database |
-| The main database dies | Two of three Keycloaks never recovered | Keycloak gives up on a silent database |
+| The PostgreSQL primary fails | Two of three Keycloak instances never recovered | Keycloak gives up on a silent database |
 | It dies just before Keycloak checks its connections | Nobody could log in for a long time | A time limit on unused connections too |
 | A server dies while Argo CD saves its copy of Git | One service stopped getting updates | That copy is kept in memory |
 

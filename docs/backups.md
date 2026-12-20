@@ -1,9 +1,9 @@
 # Backups
 
 Three copies protect against a dead machine. They don't protect against a mistake, because all three copy the mistake
-at once. That is what the backup machine is for.
+at once. A separate backup server keeps earlier versions.
 
-![What is copied to the backup machine, and how it comes back](pictures/backups.svg)
+![What is copied to the backup server, and how it comes back](pictures/backups.svg)
 
 | What | How often | Kept for |
 |---|---|---|
@@ -36,7 +36,7 @@ The times are in [tests/measurements.md](../tests/measurements.md). The database
 
 `./lab restore database` runs [one Ansible playbook](../ansible/playbooks/restore_database.yml):
 
-1. It finds the newest full copy on the backup machine, and stops if there is none.
+1. It finds the newest full copy on the backup server, and stops if there is none.
 2. It pauses Argo CD for the login service. Otherwise Argo CD would see a missing database and create an empty one.
 3. It removes what is left of the old database and its disks.
 4. It creates a new database from the full copy, followed by every change that was sent after it.
@@ -55,5 +55,5 @@ already running carry on for a while without it.
 
 ## What is still missing
 
-The backup machine is a single copy itself. If it dies, the service carries on and nothing is lost, but there is no way back
+There is only one backup server. If it dies, the service carries on and nothing is lost, but there is no way back
 from a disaster until it has been rebuilt. A real setup would keep a second copy somewhere else.

@@ -35,8 +35,8 @@ failed. In a separate test, restoring all three copies from backup lost the newe
 | A server with no special job | The other two carry on |
 | A directory server | The other one checks the passwords |
 | The active load balancer, or only HAProxy on it | The other one takes the shared address |
-| The server with the main database | Logins pause until another copy can [safely take over](https://neshhari.github.io/highly-available-kubernetes/failures/#why-the-database-waits) |
-| All three database copies | They are restored from the backup machine. The newest changes, not yet sent, are lost |
+| The server hosting the PostgreSQL primary | Logins pause until another copy can [safely take over](https://neshhari.github.io/highly-available-kubernetes/failures/#why-the-database-waits) |
+| All three database copies | They are restored from the backup server. The newest changes, not yet sent, are lost |
 
 Each of these was tested by really switching it off. No confirmed login or write was lost when a machine died.
 
@@ -81,7 +81,7 @@ These open on the website. The same pages are in the [docs](docs) folder.
 ## What this can't show
 
 All eight machines run on one laptop. The tests show how the software recovers, but say nothing about failing hardware
-or a split network. The backup machine exists only once. Most failures were tested one to three times, so treat the
+or a split network. There is only one backup server. Most failures were tested one to three times, so treat the
 results as examples and not as guarantees. The raw times are in [tests/measurements.md](tests/measurements.md).
 
 ## Licence

@@ -60,7 +60,7 @@ your fork's name in `GITOPS_REPO` in [lab.env](../lab.env).
 ./lab failover directory   # a directory server
 ./lab failover follower    # a server with no special job
 ./lab failover leader      # the server that leads etcd
-./lab failover database    # the server with the main database
+./lab failover database    # the server hosting the PostgreSQL primary
 ```
 
 Several names after each other run one after the other, with a full check in between. Each result is added to

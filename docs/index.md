@@ -78,7 +78,7 @@ When one directory stops, the load balancers send every check to the other.
 
 A replica copies mistakes too. I sent backups and database changes to a separate machine, then destroyed all three PostgreSQL copies.
 
-After the restore, users could log in again. Changes that hadn’t reached the backup machine were lost.
+After the restore, users could log in again. Changes that hadn’t reached the backup server were lost.
 
 [See the restore steps](backups.md#how-the-database-comes-back)
 
@@ -128,7 +128,7 @@ After hardening, the OpenSCAP scan showed 93–95% of CIS Level 2 checks and 86�
 
 ### [Disaster recovery](backups.md#destroying-it-on-purpose)
 
-I restored PostgreSQL and etcd in separate tests and verified a login each time. The database lost unsent changes. The single backup machine remains a point of failure.
+I restored PostgreSQL and etcd in separate tests and verified a login each time. The database lost unsent changes. The single backup server remains a point of failure.
 
 </section>
 
