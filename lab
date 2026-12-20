@@ -378,6 +378,9 @@ cmd_docs() { # Build the website from the docs folder
   sed -i.bak "s|](\.\./|](https://github.com/$GITOPS_REPO/blob/main/|g" "$site"/docs/*.md
   rm "$site"/docs/*.bak
   (cd "$site" && "$VENV/bin/zensical" build --clean --strict)
+  # This marker makes the theme ask GitHub for a star count. The website loads nothing from other sites.
+  find "$site/site" -name '*.html' -exec sed -i.bak 's/ data-md-component="source"//g' {} +
+  find "$site/site" -name '*.html.bak' -delete
   say "The website is in $site/site"
 }
 
