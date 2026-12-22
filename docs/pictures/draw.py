@@ -544,8 +544,22 @@ def offline():
     p.save()
 
 
+
+def button():
+    """The button at the top of the README. It looks like the blocks in the website's top bar."""
+    font = base64.b64encode((FONTS / "atkinson-semibold.woff2").read_bytes()).decode()
+    text = "Open the live website"
+    (HERE / "open-website.svg").write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 76" width="380" height="76" role="img" aria-label="{text}">\n'
+        f"<style>@font-face{{font-family:Atkinson;font-weight:600;src:url(data:font/woff2;base64,{font})}}</style>\n"
+        f'<rect x="4" y="10" width="372" height="62" rx="9" fill="{INK}"/>\n<rect x="4" y="3" width="372" height="62" rx="9" fill="{BLUE}"/>\n'
+        f'<text x="42" y="43" font-family="Atkinson, \'Helvetica Neue\', Arial, sans-serif" font-size="25" font-weight="600" fill="{WHITE}">{text}</text>\n'
+        f'<path d="M316 34h24m-10-10 10 10-10 10" fill="none" stroke="{WHITE}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>\n</svg>\n'
+    )
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         read_attempts(pathlib.Path(sys.argv[1]))
-    for draw in (logins, small_ones, machines, login_path, takeover, changes, backups, offline):
+    for draw in (logins, small_ones, machines, login_path, takeover, changes, backups, offline, button):
         draw()

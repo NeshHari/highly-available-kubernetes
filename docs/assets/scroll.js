@@ -4,8 +4,6 @@ export function tour({ steps, stage, narrow, move }) {
   const nav = document.createElement("nav");
   nav.className = "scenes";
   nav.setAttribute("aria-label", "Model scenes");
-  const title = document.createElement("span");
-  nav.append(title);
   const links = steps.map((step, i) => {
     const link = document.createElement("a");
     link.href = "#" + step.querySelector("h1, h2").id;
@@ -23,7 +21,6 @@ export function tour({ steps, stage, narrow, move }) {
     if (index === active) return;
     active = index;
     links.forEach((link, i) => link.setAttribute("aria-current", i === index ? "step" : "false"));
-    title.textContent = `${index + 1} / ${steps.length}   ${titles[index]}`;
     move(steps[index].dataset.view);
   }
 

@@ -1,27 +1,63 @@
-// Draws small white blocks with soft shadows, in plain WebGL 2. No library, and nothing is loaded from elsewhere.
-// Everything is one rounded box, drawn many times: programs, trays, and (with a radius as large as the box) logins.
+// Draws small servers with soft shadows, in plain WebGL 2. No library, and nothing is loaded from elsewhere.
+// Everything solid is one rounded box, drawn many times: programs, trays, cables, and (with a radius as large as the box) logins.
 
 const BOX_SHADER = `#version 300 es
 in vec3 corner; in vec3 normal;
-in vec3 center; in vec3 half_size; in float radius; in vec3 color;
+in vec3 center; in vec3 half_size; in float radius; in vec3 color; in float lamp; // lamp: -1 shines by itself, 0 has no front panel, 1 is on, 2 is off
 uniform mat4 camera;
-out vec3 n; out vec3 c; out float y;
+out vec3 n; out vec3 c; out float y; out vec3 l; flat out vec3 size; flat out float state;
 void main() {
   float r = min(radius, min(half_size.x, min(half_size.y, half_size.z)));
   vec3 p = center + corner * (half_size - r) + normal * r;
-  n = normal; c = color; y = p.y;
+  n = normal; c = color; y = p.y; l = p - center; size = half_size; state = lamp;
   gl_Position = camera * vec4(p, 1.0);
 }`;
 const BOX_COLOR = `#version 300 es
 precision highp float;
-in vec3 n; in vec3 c; in float y;
-uniform vec3 sun; uniform vec3 shade;
+in vec3 n; in vec3 c; in float y; in vec3 l; flat in vec3 size; flat in float state;
+uniform vec3 sun; uniform vec3 shade; uniform vec3 on; uniform vec3 stop;
 out vec4 result;
+float inside(float far, float soft) { return 1.0 - smoothstep(-soft, soft, far); }
 void main() {
+  if (state < -0.5) { result = vec4(c, 1.0); return; }
   vec3 m = normalize(n);
   float light = 0.22 + 0.1 * (1.0 + m.y) + 0.74 * max(dot(m, sun), 0.0);
   light *= mix(0.8, 1.0, smoothstep(0.0, 0.5, y)); // a little darker where it meets the floor
-  result = vec4(mix(mix(shade, c, 0.45), c, clamp(light, 0.0, 1.0)), 1.0);
+  vec3 color = mix(mix(shade, c, 0.45), c, clamp(light, 0.0, 1.0));
+  float edge = 1.0 - max(abs(m.x), max(abs(m.y), abs(m.z)));
+  color += c * smoothstep(0.03, 0.25, edge) * max(dot(m, sun), 0.0) * 0.28; // edges catch the light
+  if (state > 0.5 && max(abs(m.x), abs(m.z)) > 0.985) { // a front panel: air slots, and a small lamp that says whether it has power
+    float across = abs(m.z) > abs(m.x) ? l.x * sign(m.z) : -l.z * sign(m.x);
+    float soft = max(fwidth(across), 0.004);
+    float slot = abs(fract(across * 6.5) - 0.5) / 6.5;
+    float area = inside(abs(across - size.x * 0.22) - size.x * 0.56, soft) * inside(abs(l.y) - size.y * 0.42, soft);
+    color = mix(color, shade, inside(slot - 0.034, soft) * area * 0.42);
+    float far = length(vec2(across + size.x * 0.7, l.y));
+    vec3 glow = state < 1.5 ? on : stop;
+    color = mix(color, glow, inside(far - 0.055, soft));
+    color += glow * exp(-far * far * 90.0) * 0.22;
+  }
+  result = vec4(color, 1.0);
+}`;
+// A soft light around each login
+const GLOW_SHADER = `#version 300 es
+in vec2 at;
+in vec4 spot; in vec3 color; // spot: a point and a radius
+uniform mat4 camera; uniform vec3 right; uniform vec3 up;
+out vec2 p; flat out vec3 c;
+void main() {
+  p = at * 2.0 - 1.0; c = color;
+  gl_Position = camera * vec4(spot.xyz + (right * p.x + up * p.y) * spot.w, 1.0);
+  gl_Position.z -= 2.6 / gl_Position.w; // a little nearer, so that the machine it touches doesn't cut it off
+}`;
+const GLOW_COLOR = `#version 300 es
+precision highp float;
+in vec2 p; flat in vec3 c;
+uniform float night;
+out vec4 result;
+void main() {
+  float a = pow(max(0.0, 1.0 - length(p)), 2.2) * mix(0.3, 0.5, night);
+  result = vec4(c * a, a * (1.0 - night)); // by night it adds light, by day it tints
 }`;
 const SHADOW_SHADER = `#version 300 es
 in vec2 at;
@@ -144,7 +180,7 @@ export function project(matrix, [x, y, z]) {
 export function createRenderer(canvas) {
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, powerPreference: "low-power" });
   if (!gl) return null;
-  const [boxes, shadows] = [program(gl, BOX_SHADER, BOX_COLOR), program(gl, SHADOW_SHADER, SHADOW_COLOR)];
+  const [boxes, shadows, glows] = [[BOX_SHADER, BOX_COLOR], [SHADOW_SHADER, SHADOW_COLOR], [GLOW_SHADER, GLOW_COLOR]].map((pair) => program(gl, ...pair));
   const buffer = (kind, data) => {
     const made = gl.createBuffer();
     gl.bindBuffer(kind, made);
@@ -171,11 +207,11 @@ export function createRenderer(canvas) {
     layout(boxes, [["corner", 3], ["normal", 3]], 0);
     buffer(gl.ELEMENT_ARRAY_BUFFER, triangles);
     const data = buffer(gl.ARRAY_BUFFER);
-    layout(boxes, [["center", 3], ["half_size", 3], ["radius", 1], ["color", 3]], 1);
+    layout(boxes, [["center", 3], ["half_size", 3], ["radius", 1], ["color", 3], ["lamp", 1]], 1);
     return { array, data, count: triangles.length };
   }
   const block = shape(4);
-  const dot = shape(1);
+  const dot = shape(2);
 
   const shadowShape = gl.createVertexArray();
   gl.bindVertexArray(shadowShape);
@@ -183,6 +219,12 @@ export function createRenderer(canvas) {
   layout(shadows, [["at", 2]], 0);
   const shadowData = buffer(gl.ARRAY_BUFFER);
   layout(shadows, [["place", 4], ["rise", 2]], 1);
+  const glowShape = gl.createVertexArray();
+  gl.bindVertexArray(glowShape);
+  buffer(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]));
+  layout(glows, [["at", 2]], 0);
+  const glowData = buffer(gl.ARRAY_BUFFER);
+  layout(glows, [["spot", 4], ["color", 3]], 1);
   gl.bindVertexArray(null);
 
   const uniforms = (owner, matrix, look) => {
@@ -191,6 +233,10 @@ export function createRenderer(canvas) {
     gl.uniform3fv(gl.getUniformLocation(owner, "sun"), SUN);
     gl.uniform3fv(gl.getUniformLocation(owner, "shade"), look.shade);
     gl.uniform3fv(gl.getUniformLocation(owner, "shadow"), look.shadow);
+    gl.uniform3fv(gl.getUniformLocation(owner, "on"), look.on);
+    gl.uniform3fv(gl.getUniformLocation(owner, "stop"), look.stop);
+    gl.uniform3fv(gl.getUniformLocation(owner, "right"), look.right);
+    gl.uniform3fv(gl.getUniformLocation(owner, "up"), look.up);
     gl.uniform1f(gl.getUniformLocation(owner, "night"), look.night);
   };
 
@@ -201,8 +247,8 @@ export function createRenderer(canvas) {
       if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
       return w / Math.max(h, 1);
     },
-    // solid: 10 numbers for each box. ground and raised: 6 numbers for each shadow, on the floor and on the tray.
-    draw(matrix, { trays, solid, ground, raised, trails }, look) {
+    // trays, solid and trails: 11 numbers for each box. ground and raised: 6 for each shadow, on the floor and on the tray. halos: 7 for each light.
+    draw(matrix, { trays, solid, ground, raised, trails, halos }, look) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -215,7 +261,7 @@ export function createRenderer(canvas) {
         gl.bindVertexArray(mesh.array);
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.data);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.DYNAMIC_DRAW);
-        gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0, list.length / 10);
+        gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0, list.length / 11);
       };
       const shadow = (list) => {
         if (!list.length) return;
@@ -235,6 +281,17 @@ export function createRenderer(canvas) {
       shadow(raised);
       box(solid);
       box(trails, dot);
+      if (halos.length) {
+        uniforms(glows, matrix, look);
+        gl.enable(gl.BLEND);
+        gl.depthMask(false);
+        gl.bindVertexArray(glowShape);
+        gl.bindBuffer(gl.ARRAY_BUFFER, glowData);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(halos), gl.DYNAMIC_DRAW);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, halos.length / 7);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
     },
   };
 }

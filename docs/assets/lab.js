@@ -4,7 +4,7 @@ import { axes, createRenderer, look, project } from "./model.js";
 import { tour } from "./scroll.js";
 
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
-const NARROW = matchMedia("(max-width: 39.99rem), (max-width: 59.99rem) and (orientation: portrait)"); // as in site.css
+const NARROW = matchMedia("(max-width: 30rem), (max-width: 59.99rem) and (orientation: portrait)"); // as in site.css
 const [WIDE, THICK] = [0.92, 0.46]; // half the width of a machine, and how thick one program is
 const [ETCD, POSTGRES, KEYCLOAK, TRAEFIK] = [0, 1, 2, 3];
 const PROGRAMS = ["etcd", "PostgreSQL", "Keycloak", "Traefik"];
@@ -53,13 +53,21 @@ function start(stage) {
 
   const picture = make("div", "picture");
   const names = make("div", "names");
+  const desk = make("div", "desk");
+  const strip = make("div", "live");
+  strip.setAttribute("aria-hidden", "true"); // the caption says the same in words
+  const tape = make("div", "tape");
+  const verdict = make("span", "verdict");
+  verdict.textContent = "getting through";
+  strip.append(make("span", "", "Logins"), tape, verdict);
   const caption = make("div", "caption");
   const words = make("p");
   const control = make("button", "control");
   control.type = "button";
   caption.append(words, control);
   picture.append(canvas, names);
-  stage.replaceChildren(picture, caption);
+  desk.append(strip, caption);
+  stage.replaceChildren(picture, desk);
 
   const machines = {};
   for (const [id, { name, layers }] of Object.entries(MACHINES)) {
@@ -79,6 +87,7 @@ function start(stage) {
   }
   const tray = { wide: new Spring(1.75, 34, 10.5), deep: new Spring(4.85, 34, 10.5), here: new Spring(0, 46, 13) };
   const address = { x: new Spring(0, 30, 8.5), y: new Spring(2, 30, 10), z: new Spring(0, 30, 8.5), here: new Spring(0, 46, 13) };
+  const wires = { here: new Spring(0, 46, 13) };
   const lock = { here: new Spring(0, 60, 15), left: new Spring(1, 60, 15) };
   const pull = new Spring(0, 38, 12); // the visitor's own turn of the model
   const pool = []; // the labels of a scene
@@ -100,14 +109,17 @@ function start(stage) {
 
   const SCENES = {
     all: {
-      turn: 0.5, tilt: 0.6, tray: [1.75, 4.85],
-      show: { lb1: [-6, -1.6], lb2: [-6, 1.6], cp1: [0, -3.1], cp2: [0, 0], cp3: [0, 3.1], dc1: [6, -3.4], dc2: [6, -0.6], backup: [6, 4.3] },
-      labels: [["Load balancers", -6, 3.35], ["Kubernetes", 0, 5.75], ["Directories", 6, 1.1], ["Backup", 6, 6], ["Users", -10.4, 1.4]],
+      turn: 0.62, tilt: 0.56, tray: [1.5, 4.2],
+      show: { lb1: [-4.3, -1.35], lb2: [-4.3, 1.35], cp1: [0, -2.7], cp2: [0, 0], cp3: [0, 2.7], dc1: [4.3, -2.7], dc2: [4.3, 0], backup: [4.3, 2.9] },
+      people: [-7.4, 0],
+      wires: [[-7, 0, -1.5, 0], [-4.3, -1.35, -4.3, 1.35], [1.5, 0, 4.3, 0], [4.3, -2.7, 4.3, 2.9]],
+      labels: [["Load balancers", -4.3, 3], ["Kubernetes", 0, 4.95], ["Directories", 6.2, -1.2], ["Backup", 4.3, 4.5], ["Users", -7.4, 1.6]],
       every: 0.7,
       dot: login,
       small: {
         turn: 0.32, tilt: 0.76, tray: [1.6, 4.9],
         show: { lb1: [-3.5, -1.7], lb2: [-3.5, 1.7], cp1: [0, -3.2], cp2: [0, 0], cp3: [0, 3.2], dc1: [3.5, -3.2], dc2: [3.5, -0.4], backup: [3.6, 4.3] },
+        people: null, wires: [[-6, 0, -1.6, 0], [-3.5, -1.7, -3.5, 1.7], [1.6, 0, 3.5, 0], [3.5, -3.2, 3.5, 4.3]],
         labels: [["Load balancers", -4.6, 3.75, "var(--balancer-offset, -50%)"], ["Kubernetes", 0, 5.8], ["Directories", 4.1, 1.25], ["Backup", 3.6, 6]],
       },
     },
@@ -227,22 +239,56 @@ function start(stage) {
   const majority = () => alive(SERVERS).length >= 2;
   function login() {
     const servers = alive(SERVERS);
-    const people = fixed(small ? -6.4 : -10.4, 0.5, 0);
-    if (off.has(front)) return send([people, at(front, 1)], "work", { failed: true });
+    const people = small ? fixed(-6.4, 0.5, 0) : fixed(SCENES.all.people[0], 0.35, (asked % 3 - 1) * 0.75);
     const server = servers.length ? servers[asked++ % servers.length] : main;
-    const way = [people, at(front, 1), at(server, TRAEFIK)];
-    if (!majority()) return send(way, "work", { failed: true });
     const directory = alive(DIRECTORIES)[asked % Math.max(alive(DIRECTORIES).length, 1)];
-    way.push(at(server, KEYCLOAK), at(directory ?? "dc1"));
-    if (!directory) return send(way, "work", { failed: true });
-    way.push(at(server, KEYCLOAK), at(main, POSTGRES));
-    if (off.has(main)) return send(way, "work", { failed: true });
-    send([...way, at(copies()[0], POSTGRES), at(server, TRAEFIK), at(front, 1), people]);
+    const fail = (...way) => { // the strip shows it at once, and the light goes red where it gets stuck
+      record(false);
+      send(way, "work", { failed: true });
+    };
+    const inside = [people, at(front, 1), at(server, TRAEFIK)];
+    if (off.has(front)) return fail(people, at(front, 1));
+    if (!majority()) return fail(...inside);
+    inside.push(at(server, KEYCLOAK), at(directory ?? "dc1"));
+    if (!directory) return fail(...inside);
+    inside.push(at(server, KEYCLOAK), at(main, POSTGRES));
+    if (off.has(main)) return fail(...inside);
+    send([...inside, at(copies()[0], POSTGRES), at(server, TRAEFIK), at(front, 1), people], "work", { through: [front, server, directory, main], safe: inside.length });
+  }
+  // The strip under the model gets one block for each login: full if it got through, low and red if not
+  const BLOCKS = 32;
+  for (let i = 0; i < BLOCKS; i++) tape.append(make("i"));
+  function record(good) {
+    tape.append(make("i", good ? "" : "no"));
+    tape.firstChild.remove();
+    tape.animate([{ translate: `${100 / BLOCKS}%` }, { translate: "0" }], { duration: 320, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" });
+    verdict.textContent = good ? "getting through" : "failing";
+    strip.classList.toggle("bad", !good);
+  }
+  function restore() {
+    off.clear();
+    [front, main, dots] = ["lb1", "cp1", []];
+    verdict.textContent = "getting through";
+    strip.classList.remove("bad");
+    handover = null;
+    scene.waiting = false;
+    invite();
+    settle();
+  }
+  // A test result further down the page can be tried here. Its name says which role stops.
+  const roles = { balancer: () => front, primary: () => main, server: () => SERVERS.find((id) => id !== main), directory: () => "dc1" };
+  let tried = 0;
+  function attempt(role) {
+    if (view !== "all") return;
+    if (off.size) restore();
+    toggle(roles[role]());
   }
   function toggle(id) {
     if (view !== "all") return;
     if (!off.delete(id)) off.add(id);
-    dots = dots.filter((dot) => dot.failed && dot.over);
+    // Logins on their way through this machine stop where they are, unless two copies of the database already have them
+    for (const dot of dots) if (off.has(id) && dot.safe && !dot.over && dot.through.includes(id)) Object.assign(dot, { failed: true, stuck: true });
+    nextDot = Math.min(nextDot, 0.15);
     handover = null;
     const { name } = machines[id];
     const gone = off.has(id);
@@ -253,12 +299,12 @@ function start(stage) {
     else if (!alive(DIRECTORIES).length) text = "Both directories are off, so no staff password can be checked.";
     else if (off.has(front)) {
       text = `${machines[front].name} held the address.`;
-      handover = { wait: 1.1, act: () => (front = spare), text: `${machines[spare].name} has the address now.` };
+      handover = { wait: 1.5, act: () => (front = spare), text: `${machines[spare].name} has the address now.` };
     } else if (off.has(main)) {
       const next = alive(SERVERS)[0];
       scene.waiting = true;
       text = `${machines[main].name} hosted the PostgreSQL primary. The replicas wait for its lock to expire.`;
-      handover = { wait: 3.2, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} now hosts the PostgreSQL primary.` };
+      handover = { wait: 5, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} now hosts the PostgreSQL primary.` };
     } else if (gone) {
       text = {
         lb: `${name} was on standby. Logins continue.`,
@@ -278,11 +324,13 @@ function start(stage) {
       const next = alive(SERVERS)[0];
       scene.waiting = true;
       tell("The address has moved. The database is waiting for its lock to expire.");
-      handover = { wait: 3.2, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} now hosts the PostgreSQL primary.` };
+      handover = { wait: 5, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} now hosts the PostgreSQL primary.` };
       if (CALM.matches) return passOn();
       return settle();
     }
     tell(handover.text);
+    if (strip.classList.contains("bad")) verdict.textContent = "recovering";
+    strip.classList.remove("bad");
     handover = null;
     settle();
   }
@@ -312,17 +360,13 @@ function start(stage) {
   }
   function label() {
     const has = Boolean(SCENES[view].story);
-    control.hidden = !has && !off.size;
-    control.textContent = has ? (CALM.matches ? "Next" : paused ? "Play" : "Pause") : "Reset";
+    control.textContent = has ? (CALM.matches ? "Next" : paused ? "Play" : "Pause") : off.size ? "Switch back on" : "Switch one off";
+    strip.hidden = has || CALM.matches;
   }
   control.addEventListener("click", () => {
     if (!SCENES[view].story) {
-      off.clear();
-      [front, main, dots] = ["lb1", "cp1", []];
-      handover = null;
-      scene.waiting = false;
-      invite();
-      settle();
+      if (off.size) restore();
+      else attempt(["primary", "balancer", "directory", "server"][tried++ % 4]);
     } else if (CALM.matches) next();
     else {
       paused = !paused;
@@ -330,7 +374,7 @@ function start(stage) {
       wake();
     }
   });
-  const invite = () => tell(CALM.matches ? "Select a power button to switch a machine off." : "Each dot is a login. Select a power button.");
+  const invite = () => tell(CALM.matches ? "Press a power button to switch a machine off." : "Each light is a login. Press a power button to stop a machine.");
 
   function open(name, now) {
     view = name;
@@ -419,6 +463,7 @@ function start(stage) {
       if (now || machine.here.value < 0.03) [machine.x.value, machine.z.value, machine.x.speed, machine.z.speed] = [...spot, 0, 0];
       [machine.x.goal, machine.z.goal] = spot;
     }
+    wires.here.goal = Number(Boolean(shown.wires));
     tray.here.goal = Number(Boolean(shown.tray));
     if (shown.tray) [tray.wide.goal, tray.deep.goal] = shown.tray;
     const target = aim(view);
@@ -477,7 +522,7 @@ function start(stage) {
 
   function place(dot, points, age) {
     if (age < 0) return null;
-    let left = age * (dot.color === "work" ? 6.5 : 4.5);
+    let left = age * (dot.color === "work" ? (view === "all" ? 10 : 6.5) : 4.5);
     for (let i = 0; i < points.length - 1; i++) {
       const [a, b] = [points[i], points[i + 1]];
       const flat = Math.hypot(b[0] - a[0], b[2] - a[2]);
@@ -486,6 +531,7 @@ function start(stage) {
         left -= length;
         continue;
       }
+      dot.reached = i;
       const t = left / length;
       const ease = t * t * (3 - 2 * t) * 0.6 + t * 0.4;
       const lift = flat > 0.5 ? Math.sin(Math.PI * ease) * (0.35 + flat * 0.13) : 0;
@@ -497,7 +543,7 @@ function start(stage) {
   // --- One frame ------------------------------------------------------------------------------------------------
 
   const springs = [
-    ...Object.values(tray), ...Object.values(address), ...Object.values(lock), pull,
+    ...Object.values(tray), ...Object.values(address), ...Object.values(lock), wires.here, pull,
     ...Object.values(machines).flatMap((m) => [m.x, m.z, m.here, m.power, m.open, m.lift, ...m.layers.flatMap((layer) => Object.values(layer))]),
   ];
   let last = 0;
@@ -529,15 +575,16 @@ function start(stage) {
       for (const dot of dots) dot.age += time;
     }
     const ratio = renderer.resize();
+    const [right, up] = axes(camera.turn.value + pull.value, camera.tilt.value);
     pictureWidth = canvas.clientWidth;
     pictureHeight = canvas.clientHeight;
     const value = (key) => camera[key].value;
     const matrix = look({ target: [value("x"), value("y"), value("z")], turn: value("turn") + pull.value, tilt: value("tilt"), far: value("far") }, ratio);
-    const lists = { trays: [], solid: [], trails: [], ground: [], raised: [] };
+    const lists = { trays: [], solid: [], trails: [], ground: [], raised: [], halos: [] };
     const onTray = tray.here.value;
     if (onTray > 0.02) {
       const [w, d] = [tray.wide.value * onTray, tray.deep.value * onTray];
-      lists.trays.push(0, 0.07 * onTray, 0, w, 0.07 * onTray, d, 0.07, ...colors.tray);
+      lists.trays.push(0, 0.07 * onTray, 0, w, 0.07 * onTray, d, 0.07, ...colors.tray, 0);
       lists.ground.push(0, 0, w, d, 0.14 * onTray, 0);
     }
     for (const [id, machine] of Object.entries(machines)) {
@@ -559,20 +606,31 @@ function start(stage) {
           const waiting = mix(active, colors.wait[i], layer.wait.value);
           return mix(waiting, colors.dead[i], layer.dead.value);
         });
-        lists.solid.push(x, y, z, wide, half, wide, 0.09, ...color);
+        lists.solid.push(x, y, z, wide, half, wide, 0.09, ...color, layer.dead.value > 0.5 ? 2 : 1);
       });
       const floor = floorAt(id);
       (floor > 0.01 ? lists.raised : lists.ground).push(x, z, wide, wide, top - floor, floor + (floor ? 0.002 : 0));
       put(machine.tag, [x, top, z], matrix, view === "all" && here > 0.7);
     }
+    if (wires.here.value > 0.02) {
+      const size = wires.here.value;
+      for (const [x1, z1, x2, z2] of scenery("all").wires) {
+        lists.trays.push((x1 + x2) / 2, 0.02, (z1 + z2) / 2, Math.max(0.045, ((x2 - x1) / 2) * size), 0.02, Math.max(0.045, ((z2 - z1) / 2) * size), 0.02, ...colors.wire, 0);
+      }
+      const people = scenery("all").people;
+      if (people) for (const z of [-0.75, 0, 0.75]) {
+        lists.solid.push(people[0], 0.12 * size, people[1] + z, 0.34 * size, 0.12 * size, 0.22 * size, 0.08, ...colors.block, 0);
+        lists.ground.push(people[0], people[1] + z, 0.34 * size, 0.22 * size, 0.24 * size, 0);
+      }
+    }
     if (address.here.value > 0.02) {
       const size = address.here.value;
-      lists.solid.push(address.x.value, address.y.value, address.z.value, 0.8 * size, 0.1 * size, 0.34 * size, 0.1, ...colors.work);
+      lists.solid.push(address.x.value, address.y.value, address.z.value, 0.8 * size, 0.1 * size, 0.34 * size, 0.1, ...colors.work, 0);
     }
     if (lock.here.value > 0.02) {
       const [size, part] = [lock.here.value, Math.max(0, lock.left.value)];
-      lists.solid.push(0, 0.05, 3.1, 4 * size, 0.04 * size, 0.1, 0.04, ...colors.tray);
-      if (part > 0.01) lists.solid.push(-4 * (1 - part) * size, 0.14, 3.1, 4 * size * part, 0.07 * size, 0.13, 0.07, ...colors.wait);
+      lists.solid.push(0, 0.05, 3.1, 4 * size, 0.04 * size, 0.1, 0.04, ...colors.tray, 0);
+      if (part > 0.01) lists.solid.push(-4 * (1 - part) * size, 0.14, 3.1, 4 * size * part, 0.07 * size, 0.13, 0.07, ...colors.wait, 0);
     }
     for (const element of pool) {
       if (element.layer !== undefined) {
@@ -585,20 +643,28 @@ function start(stage) {
 
     dots = dots.filter((dot) => {
       const points = dot.route.map(point => point());
-      if (place(dot, points, dot.age) === undefined) dot.over = (dot.over ?? 0) + time;
+      if (dot.stuck || place(dot, points, dot.age) === undefined) {
+        if (dot.stuck) dot.age -= paused ? 0 : time;
+        dot.over = (dot.over ?? 0) + time;
+      }
+      if (dot.safe && !dot.failed && dot.reached >= dot.safe) { // a second copy of the database has it, so it counts
+        dot.safe = 0;
+        record(true);
+      }
       const fade = dot.over ? Math.max(0, 1 - dot.over * (dot.failed ? 1.6 : 6)) : Math.min(1, dot.age * 5);
       const end = points.at(-1);
-      for (let i = 0; i < 16; i++) {
-        let point = place(dot, points, dot.age - i * 0.013);
+      for (let i = 0; i < 34; i++) {
+        let point = place(dot, points, dot.age - i * 0.0055);
         if (point === null) break;
         if (point === undefined) point = dot.failed ? [end[0], end[1] + 0.45 + dot.over * 0.5, end[2]] : end;
-        const size = 0.115 * fade * (1 - i / 17);
-        if (size > 0.004) lists.trails.push(...point, size, size, size, size, ...colors[dot.failed && dot.over ? "stop" : dot.color]);
+        const size = 0.115 * fade * (1 - i / 35);
+        if (size > 0.004) lists.trails.push(...point, size, size, size, size, ...colors[dot.failed && dot.over ? "stop" : dot.color], -1);
+        if (i === 0) lists.halos.push(...point, 0.62 * fade, ...colors[dot.failed && dot.over ? "stop" : dot.color]);
       }
       return fade > 0 || !dot.over;
     });
 
-    renderer.draw(matrix, lists, { night, shade: colors.shade, shadow: colors.shadow });
+    renderer.draw(matrix, lists, { night, ...colors, right, up });
     if (visible && !document.hidden && (moving || handover || !paused)) wake();
   }
   function wake() {
@@ -610,7 +676,7 @@ function start(stage) {
   const readColors = () => {
     const style = getComputedStyle(stage);
     const read = (name) => [1, 3, 5].map((i) => parseInt(style.getPropertyValue(`--${name}`).trim().slice(i, i + 2), 16) / 255);
-    colors = Object.fromEntries(["block", "tray", "lavender", "peach", "work", "copy", "signal", "wait", "stop", "dead", "shade", "shadow"].map((name) => [name, read(name)]));
+    colors = Object.fromEntries(["block", "tray", "lavender", "peach", "work", "copy", "signal", "wait", "stop", "dead", "shade", "shadow", "wire", "on"].map((name) => [name, read(name)]));
     night = document.body.dataset.mdColorScheme === "slate" ? 1 : 0;
   };
   const page = tour({
@@ -681,6 +747,29 @@ function start(stage) {
     stage.replaceChildren(...drawing);
     document.documentElement.classList.replace("has-model", "no-model");
   });
+
+  // "Try it" on a test result: go up to the model, and switch that machine off once it is in view
+  for (const run of document.querySelectorAll(".run[data-stop]")) {
+    const press = make("button", "control", "Try it");
+    press.type = "button";
+    press.setAttribute("aria-label", `Try it in the model: ${run.querySelector("h3").textContent.replace("¶", "").trim()}`);
+    press.addEventListener("click", () => {
+      const go = () => setTimeout(() => {
+        attempt(run.dataset.stop);
+        control.focus({ preventScroll: true });
+      }, 450);
+      let late = 0;
+      const arrived = () => {
+        clearTimeout(late);
+        removeEventListener("scrollend", arrived);
+        go();
+      };
+      addEventListener("scrollend", arrived);
+      late = setTimeout(arrived, 2500); // for browsers that don't say when scrolling ends
+      scrollTo({ top: 0, behavior: CALM.matches ? "auto" : "smooth" });
+    });
+    run.append(press);
+  }
 
   readColors();
   document.documentElement.classList.add("has-model");

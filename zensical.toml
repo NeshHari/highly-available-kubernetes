@@ -1,9 +1,10 @@
 # The website. ./lab docs builds it from the docs folder.
 [project]
-# Keep the local timing chart and its source data out of the published site.
+# Keep the local timing chart, its source data and the README's button out of the published site.
 exclude_docs = """
 pictures/logins.jsonl
 pictures/logins.svg
+pictures/open-website.svg
 """
 site_name = "Highly available Kubernetes"
 site_description = "Nesh Hari tests Keycloak failover, PostgreSQL recovery and RHEL hardening on eight virtual machines."
@@ -41,6 +42,7 @@ nav = [
 ]
 
 [project.theme]
+custom_dir = "docs/.theme"
 favicon = "assets/icon.svg"
 logo = "assets/icon.svg"
 font = false

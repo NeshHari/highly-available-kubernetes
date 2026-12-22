@@ -54,6 +54,7 @@ It runs [site.yml](../ansible/playbooks/site.yml) from top to bottom. The order 
 | Redraw the pictures on these pages | [draw.py](pictures/draw.py) |
 | Change the top bar of the website | [bar.js](assets/bar.js) for the block that moves, [site.css](assets/site.css) for how it looks |
 | Change the model on the home page | [lab.js](assets/lab.js) for what it shows, [scroll.js](assets/scroll.js) for how it follows the page, [model.js](assets/model.js) for how it is drawn |
+| Change what a shared link to the website shows | [main.html](../docs/.theme/main.html), and [preview.jpg](assets/preview.jpg) for the picture |
 | Change the colours of the website | [site.css](assets/site.css), and the top of [draw.py](pictures/draw.py) |
 
 ## How it is checked
