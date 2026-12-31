@@ -1,11 +1,7 @@
 # The website. ./lab docs builds it from the docs folder.
 [project]
-# Keep the local timing chart, its source data and the README's button out of the published site.
-exclude_docs = """
-pictures/logins.jsonl
-pictures/logins.svg
-pictures/open-website.svg
-"""
+# The data behind one of the pictures. The site links to it on GitHub.
+exclude_docs = "pictures/logins.jsonl"
 site_name = "Highly available Kubernetes"
 site_description = "Nesh Hari tests Keycloak failover, PostgreSQL recovery and RHEL hardening on eight virtual machines."
 site_author = "Nesh Hari"
@@ -27,7 +23,7 @@ nav = [
     { "Without internet" = "offline.md" },
   ] },
   { "Tests" = [
-    { "When something dies" = "failures.md" },
+    { "Failover results" = "failures.md" },
     { "Faults and fixes" = "lessons.md" },
   ] },
   { "Run it" = [
@@ -36,7 +32,7 @@ nav = [
   ] },
   { "Reference" = [
     { "Design decisions" = "decisions.md" },
-    { "Words used here" = "glossary.md" },
+    { "Glossary" = "glossary.md" },
     { "Credits" = "credits.md" },
   ] },
 ]

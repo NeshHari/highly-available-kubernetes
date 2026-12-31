@@ -1,119 +1,142 @@
 # Faults and fixes
 
-I found and fixed eleven faults by stopping machines and checking what users could still do. In one of them, the database was
-back but Keycloak still couldn't log anyone in. The last one was in [the tests themselves](#the-tests-needed-more-careful-timing).
+Run numbers link to what the test clients recorded. The causes come from my notes on each fault, because the component logs aren't in the
+repository.
 
-## Nobody could log in after a failover
+| Fault | Found by |
+|---|---|
+| [Logins stayed down after the database had recovered](#nobody-could-log-in-after-a-failover) | Failover test |
+| [One server took DNS and web routing down with it](#one-server-took-dns-and-the-web-with-it) | Failover test |
+| [A healthy primary shut itself down](#a-healthy-database-shut-itself-down) | Failover test |
+| [Signed-in users got no answer](#signed-in-users-got-no-answer) | Failover test |
+| [A restore locked out Keycloak](#a-restore-locked-everyone-out) | Restore test |
+| [A hardening rule blocked SSH](#a-security-fix-blocked-ssh-logins) | Hardening |
+| [Argo CD stopped updating one application](#an-empty-file-stopped-updates) | After a failover test |
+| [Replication failed between directory servers](#two-directory-servers-disagreed-about-an-account) | Health check |
+| [Servers couldn't reach the cluster's DNS](#servers-couldnt-find-their-own-cluster) | Failover test, offline |
+| [Argo CD couldn't fetch Git offline](#an-offline-install-could-never-finish) | Offline install |
+| [The tests recorded wrong results](#the-tests-needed-more-careful-timing) | Checking odd numbers |
 
-Logins normally come back once another copy of the database takes over. Once, they were still failing long after it had.
-Another time, one of the three Keycloak instances got stuck while the others were fine.
+## Logins stayed down after the database had recovered { #nobody-could-log-in-after-a-failover }
 
-Keycloak keeps a pool of open database connections, and every 2 minutes a single maintenance thread checks the idle ones.
-Keycloak does limit how long it waits for an answer, but the limit only starts once a connection has been used. When the
-database's server died just before a check, the thread ended up waiting on a connection that had never been used. Linux
-takes very long to give up on one of those. Nothing opened new connections in the meantime, and a
-[known bug in the pool](https://github.com/agroal/agroal/issues/214) made waiting logins spin instead of failing.
+In [run 60](../tests/results/failover.jsonl#L60) the PostgreSQL primary was replaced, but logins stayed down for about 16 minutes by my notes.
+The test stops after 3, so its record shows 117 seconds and `"recovered":false`.
 
-To prove it, I timed the kill to one second before the check. Without a limit, one of the two surviving Keycloak instances got
-stuck (1 run). With one, none did (3 runs). The fix is a single database setting in
-[keycloak.yaml](../gitops/keycloak/keycloak.yaml), `socketTimeout=2`, which counts from the moment a connection is opened.
+**Probable cause.** Keycloak checks its idle database connections every two minutes. Its read timeout applies to a connection only once it has
+been used. If the primary's server died just before a check, the check could wait on an unused connection until Linux gave up on it. The
+pool then opened no new ones. [A known bug in the pool](https://github.com/agroal/agroal/issues/214) may explain why logins kept waiting,
+but I have no thread dump that proves it.
 
-## One server took DNS and the web with it
+To provoke the fault, I timed the power cut to one second before the check:
 
-Killing one ordinary server stopped all name lookups and all web pages, although two servers were left.
+| Setting | Result |
+|---|---|
+| No read timeout | By my notes, one of the two remaining Keycloak instances got stuck ([run 65](../tests/results/failover.jsonl#L65)) |
+| `socketTimeout=2` | Neither got stuck, and local logins returned after 35 to 39 seconds ([runs 66 to 68](../tests/results/failover.jsonl#L66-L68)) |
 
-K3s starts one copy of its DNS service and one web router, and both were running on that server. Kubernetes waits 5 minutes
-before it starts a program somewhere else, in case the server comes back.
+**Fix.** `socketTimeout` is a setting of the PostgreSQL JDBC driver, which ends any read that blocks for longer than two seconds. It's set in
+[keycloak.yaml](../gitops/keycloak/keycloak.yaml).
 
-Now every server has its own copy of both. Programs ask the DNS on their own server first. For web traffic HAProxy picks the
-server, because it notices a dead one long before Kubernetes does.
+## One server took DNS and web routing down with it { #one-server-took-dns-and-the-web-with-it }
 
-## A healthy database shut itself down
+After one power cut, the test's DNS lookups failed for 6 minutes and 3 seconds and its web requests for 6 minutes and 12
+([run 30](../tests/results/failover.jsonl#L30)). The other two servers were still running.
 
-Moving the PostgreSQL primary takes a while, so I first tried shortening the limits, and logins did come back sooner. Then a
-test killed an etcd leader on a server that had nothing to do with the database, and logins stopped anyway.
+**Cause.** K3s runs one CoreDNS pod and one Traefik pod by default, and both were on that server. Kubernetes replaces a pod only after its
+node has been unreachable for five minutes.
 
-The PostgreSQL primary has to renew its lock through Kubernetes every few seconds, and stops itself if it can't. During the
-election, a renewal took longer than the shortened limit.
+**Fix.** Both now run on every server. Pods prefer the CoreDNS on their own node, and HAProxy decides which Traefik gets a connection. In the
+same test, DNS wasn't interrupted, and web requests had a gap of about half a second.
 
-I restored the default limit and accepted the longer pause during database failover.
+## A healthy primary shut itself down { #a-healthy-database-shut-itself-down }
 
-## Signed-in users got no answer
+I had shortened the primary's lease, and the gap in logins had come down from about a minute to between 29 and 39 seconds. Then
+[run 45](../tests/results/failover.jsonl#L45) powered off the etcd leader, on a server that only had a replica, and logins still stopped for 22 seconds.
 
-With one of the three Keycloak instances offline, new logins carried on as normal, but some people who were already signed in
-got no answer for a long time.
+**Cause.** The primary renews its lease through the Kubernetes API. By my notes, the etcd election held up one renewal for about 7 seconds, and I
+had reduced the limit from 10 seconds to 6. CloudNativePG stops a primary that misses the limit while another instance is unreachable, and the
+replica on the lost server was.
 
-By default, Keycloak caches each session on a few of its copies, and the survivors kept asking the dead one. Its `stateless`
-feature keeps sessions only in the database. That costs some extra queries, but users now hardly notice a dead Keycloak.
+**Fix.** I went back to the defaults. Losing the primary takes longer again. In the later power cuts on a server without it (runs 52 to
+86), the longest gap in local logins was 2.1 seconds.
 
-## A restore locked everyone out
+## Signed-in users got no answer { #signed-in-users-got-no-answer }
 
-The first restore brought back all the data, and then no Keycloak could connect to it.
+With one of three Keycloak instances down, new logins worked, but some session refreshes got no answer for 47 seconds
+([run 47](../tests/results/failover.jsonl#L47)).
 
-The database operator had generated the password itself. It treats a restored database as a new one, so it generated another.
-Ansible now provides the password, which stays the same before and after. `./lab disaster` tests the whole restore, up to a
-working login.
+**Cause.** By default, Keycloak caches each session on particular instances, and the others ask them for it. They kept asking the one that was gone.
 
-## A security fix blocked SSH logins
+**Fix.** Keycloak's `stateless` feature keeps sessions only in PostgreSQL. In the same test, the longest gap between refreshes is now 0.7 to 2.5
+seconds. Each refresh costs a database query, and none can succeed while the database is down.
 
-After hardening, the first load balancer refused every SSH login and didn't start again, so I rebuilt it.
+## A restore locked out Keycloak { #a-restore-locked-everyone-out }
 
-Two rules caused this. One disables logins for accounts numbered below 1000, because those are normally system accounts.
-Lima numbers its account like the one on the Mac, which is 501. The other added a temporary setup disk to the list of disks
-that must be there at boot.
+After my first restore the data was back, but no Keycloak instance could connect to the database.
 
-Both are in [exceptions.txt](../hardening/exceptions.txt) now. `./lab harden` also works on one machine at a time, checks the
-boot list before it restarts anything, and runs the full health check before it moves on.
+**Cause.** CloudNativePG had generated the database password. It treats a restored database as a new one and generated another, while Keycloak kept
+using the first.
 
-## An empty file stopped updates
+**Fix.** Ansible sets the password, so it stays the same. `./lab disaster` now ends with a login.
 
-Long after a kill test had passed, one service was still not getting changes from Git.
+## A hardening rule blocked SSH { #a-security-fix-blocked-ssh-logins }
 
-The server had died in the same second that Argo CD was writing its copy of the repository. It left a 0-byte index file
-behind, and Argo CD never repairs its copy. Keeping that copy in memory solves it, since every restart then begins with a
-fresh one.
+After hardening, the first load balancer refused every SSH login. It didn't boot after a restart either, and I had to rebuild it.
 
-## Two directory servers disagreed about an account
+**Causes.** One rule disables accounts with a UID below 1000, which are normally system accounts. Lima gives its SSH account the same UID as the
+user on the Mac, which is 501. Another fix added a temporary setup disk to `/etc/fstab`, and the machine couldn't boot without it.
 
-After the directory servers had been restarted one by one, the health check failed: the two no longer had the same content.
+**Fix.** Both rules are in [exceptions.txt](../hardening/exceptions.txt). `./lab harden` now works on one machine at a time. It validates
+`/etc/fstab` and the SSH configuration before each restart, and runs the full health check before the next machine.
 
-Copying a change had failed while one of them was restarting, and Samba waits 5 minutes before it tries again. If the first
-server had died within those 5 minutes, the change would have been gone. I set it to try again after 30 seconds.
+## Argo CD stopped updating one application { #an-empty-file-stopped-updates }
 
-## Servers couldn't find their own cluster
+Some time after a failover test had passed, one application no longer picked up changes from Git.
 
-In the version without internet, the servers could no longer look up names in their own cluster. Containers still could, which
-hid the problem.
+**Probable cause.** The Git index in Argo CD's clone of the repository was 0 bytes long, and Argo CD doesn't repair a damaged clone. I think the
+power cut interrupted a write.
 
-The firewall rule that refuses all traffic to the outside had caught more than it should. The address of a Kubernetes service
-exists nowhere on the network, so to that rule it looked like the internet. The cluster's two internal ranges are allowed on
-the servers now. The kill test's DNS client found this one, after the health check had passed.
+**Fix.** The clone is kept in memory, so each new Pod downloads its own.
 
-## An offline install could never finish
+## Replication failed between directory servers { #two-directory-servers-disagreed-about-an-account }
 
-An early offline install had worked, but I made one fix partway through it and didn't repeat it from nothing. When I did, it
-stopped at the first backup because there was no database to back up.
+After I had restarted the two directory servers one after the other, `./lab verify` reported failed replication between them.
 
-Without internet, the load balancers serve Git to Argo CD over SSH, through an account of its own. The lab's SSH setting lets
-only its main account log in, so Argo CD was refused and never learned what to install. The install had still reported success,
-because nothing checked that Argo CD could read Git.
+**Cause.** One server had tried to send a change while the other was restarting. Samba waits five minutes before it tries again. Until then, the
+change exists on one server only.
 
-Now that account may log in too, on the two machines that serve Git. An install ends only when Argo CD has read Git, so a fault like
-this stops it where it happens. The offline test now runs from start to finish as [one script](../tests/airgap.sh), which stops at
-the first problem.
+**Fix.** The retry interval is 30 seconds. That shortens the risk without removing it.
 
-## The tests needed more careful timing
+## Servers couldn't reach the cluster's DNS { #servers-couldnt-find-their-own-cluster }
 
-Some of the odd numbers came from how the tests measured time.
+In the offline lab, programs on the servers themselves couldn't reach the cluster's DNS service. Pods could, so the health check passed. The DNS
+client of the failover test found the fault.
 
-A restore once looked very slow because the laptop fell asleep halfway. The test now compares two clocks, one of which stops
-during sleep, and throws the result away if they disagree.
+**Cause.** The firewall rule that rejects internet traffic lets only the lab's own subnet through. A Kubernetes service has an address
+outside it.
 
-A run reported 13 lost logins that had only got no answer in time. "Lost" and "couldn't be checked" are counted separately
-now.
+**Fix.** The rule also allows the Pod network, `10.42.0.0/16`, and the Service network, `10.43.0.0/16`.
 
-Restoring etcd looked faster than it was, because the clock stopped before all three servers could vote again. A server that
-has just joined only copies data at first, so the test now asks etcd itself.
+## Argo CD couldn't fetch Git offline { #an-offline-install-could-never-finish }
 
-Those results are still in [tests/results](../tests/results), and [the measurements](../tests/measurements.md) say which ones
-the tables leave out.
+An early offline install worked only after I had fixed something by hand. When I repeated it from the start, it failed at the first backup,
+because no database had been deployed.
+
+**Cause.** Without internet, the load balancers serve the Git repository over SSH, through an account called `git`. The SSH configuration allowed
+only the lab's main account. Provisioning had still reported success, because no step checked that Argo CD could read the repository.
+
+**Fix.** The `git` account is allowed on the two load balancers, and provisioning waits until Argo CD has read the repository and created
+its applications. I then repeated the whole installation on new machines with [one script](../tests/airgap.sh), without any fixes by hand.
+
+## The tests recorded wrong results { #the-tests-needed-more-careful-timing }
+
+**Sleep.** One restore took 435 seconds because the Mac went to sleep halfway. The restore test now also reads a clock that stops during sleep. If
+the two differ by two seconds or more, it rejects the run.
+
+**Unchecked logins.** Run 60 reported 13 lost logins, but the test also counted a check without an answer as a loss. "Lost" and "unchecked" have
+separate counts now, and both have been zero since [run 61](../tests/results/failover.jsonl#L61-L100).
+
+**etcd voting.** The first etcd restores looked faster than they were, because the clock stopped before all three servers could vote again. A new
+member copies the data first and votes later. The test now asks etcd whether all three are voting members.
+
+[The measurements](../tests/measurements.md) say which of these runs the tables leave out.

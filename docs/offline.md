@@ -1,76 +1,105 @@
 # Without internet
 
-Banks, factories and government networks often have no connection to the internet, so everything an install needs has to be
-carried in. Here that is one signed file and the RHEL DVD.
+The eight machines can be installed from one signed bundle and the RHEL DVD, behind a firewall that rejects traffic to the internet. The Mac that
+runs Ansible still [needs the internet once](#what-still-needs-the-internet), for its own tools.
 
 ![How everything gets to machines without internet](pictures/offline.svg)
 
-## Two commands
+## What is in the bundle
 
-On the side with internet, pack everything into one signed file:
+`./lab bundle` uses a separate tool, [airgap-bundle](https://github.com/NeshHari/airgap-bundle), to download, scan and sign:
+
+| Contents | Pinned by |
+|---|---|
+| 20 container images from public registries | Their digests in [offline/list.lock](../offline/list.lock) |
+| The K3s binary and installer, its SELinux policy, SeaweedFS and nine Kubernetes manifests | Their SHA-256 checksums in [offline/list.lock](../offline/list.lock) |
+| The Samba image, which is built in the lab and saved from `dc1` | A checksum added at build time |
+| This Git repository | The newest commit of `GITOPS_BRANCH`, added at build time |
+
+An image is requested by its digest. A downloaded file is compared with its checksum, and the build stops if they differ. Files that were already
+checked are taken from a cache. To move to new versions, run `./lab bundle lock` and review the difference in Git.
+
+`./lab bundle lock` also checks Cosign signatures for the three images that have a rule in [offline/signers.txt](../offline/signers.txt): Argo CD, the
+CloudNativePG operator and its PostgreSQL image. For the other 17, the digest shows that an image hasn't changed, but not who published it.
+
+## Build it on the connected side
+
+You need a working lab, because the Samba image is saved from it, and a clone of airgap-bundle next to this repository. `AIRGAP_BUNDLE` can name
+another place.
 
 ```bash
-./lab bundle
+(cd ../airgap-bundle && ./bundle setup)   # once: tools and a signing key
+./lab bundle                              # writes lab-COMMIT.tar and its .sig
 ```
 
-Carry it across. On the offline side, name the file and the list of people you trust to make one:
+## Install it on the offline side
+
+1. On a Mac with this repository, finish [steps 2, 3 and 5 of the setup](run-it.md#set-it-up): the tools and secrets, the path of the DVD, and the disk
+   image. Keep the DVD file, because the packages are installed from it.
+2. Bring the `airgap-bundle` repository and the `trusted-signers` file from its `./bundle setup`. Do this once, separately from any bundle.
+3. Bring the bundle and its `.sig` file, and install:
 
 ```bash
 export LAB_OFFLINE=yes
 export LAB_BUNDLE=lab-1234567.tar
 export LAB_TRUSTED_SIGNERS=trusted-signers
+./lab up
 ./lab provision
 ```
 
-The packing is done by a separate tool, [airgap-bundle](https://github.com/NeshHari/airgap-bundle), which has to sit next
-to this folder. It works with any list of files, images and Git repositories.
+`./lab provision` checks the signature and unpacks the bundle into the `offline` folder of the state directory. If the same bundle has been unpacked
+before, it goes straight on.
 
-## What is in the file
-
-[offline/list](../offline/list) names everything: 20 container images, the K3s and SeaweedFS programs, and this repository.
-[offline/list.lock](../offline/list.lock) pins each one to its exact content. If a download doesn't match, the build stops.
-New versions arrive as a change to that file, which someone can review.
-
-Where the maker of an image signs it, the signature is checked as well. Of these 20, only Argo CD, the PostgreSQL operator
-and PostgreSQL itself are signed in a way that can be checked.
-
-RHEL's packages are not in the file. They come from the DVD on both sides.
+**For the next release**, move the `offline` folder away and point `LAB_BUNDLE` at the new file. The bundle tool remembers the build time of the
+newest bundle that it has opened, in a file next to `trusted-signers`, and rejects an older one. Keep the two files together.
 
 ## What replaces the internet
 
-Every machine first gets a firewall rule that refuses all traffic to the outside. It comes before anything else, so nothing
-can use a connection that happens to be there. `./lab verify` tries to reach the internet and fails if it can.
+The first Ansible role adds a firewall rule that rejects traffic to addresses outside the lab, before any other role installs something.
 
-| Normally from the internet | Here |
+| Normally from the internet | In the offline lab |
 |---|---|
-| Container images | Every server holds all of them, so there is no registry that could fail |
-| Git | Both load balancers hold a copy. Argo CD reads it through the shared address |
-| Time | Both load balancers agree on it, and every machine follows them |
-| Packages | The RHEL DVD |
+| Images from public registries | Imported on every Kubernetes server in advance, so no registry is needed |
+| The Samba image | Loaded on both directory servers |
+| Git repository | Both load balancers hold a copy, with one extra commit that points to local files. Argo CD reads it over SSH through the virtual IP |
+| Time | Both load balancers run a time server, and the other machines follow them |
+| RHEL packages | The DVD, shared by the Mac |
 
-Time is in the table because servers whose clocks disagree reject each other's certificates, and then nothing works.
+A certificate is rejected by a machine whose clock is outside its validity period, so the time server matters here.
 
-## A delivery, from start to finish
+`./lab verify` also tries to connect to one address on the internet from every machine. The connection has to fail at once, as it does when the
+machine's own firewall refuses it.
 
-[One script](../tests/airgap.sh) rehearses a whole delivery and stops at the first problem. On 31 December it reached the end by
-itself in 72 minutes, 49 of which went into hardening one machine after another.
+## A delivery from start to finish { #a-delivery-from-start-to-finish }
+
+On 31 December, [one script](../tests/airgap.sh) went through a whole delivery in 72 minutes, 49 of them spent hardening. It started by creating the
+machines. The disk image and the two bundles were ready before.
 
 | Step | Result |
 |---|---|
-| Install | Eight machines built from nothing, with the signed file and the RHEL DVD. Every image that ran was one that the file had pinned |
-| Harden | 368 to 378 of 397 CIS Level 2 checks passed on each machine, up from 197 to 201. Each rule that still failed has [a written reason](../hardening/exceptions.txt) |
-| Break | I switched off the load balancer, then the main database, then cut the main database off from the network. No confirmed write or login was lost |
-| Update | A second signed file brought a newer Keycloak, and the full health check passed again |
-| Go back | The first file was refused, because it was older than what was installed |
-| Check | Every machine tried to reach the internet, and its firewall refused |
+| Install | Eight machines created and provisioned in 8 minutes. The images of all running Pods were in the bundle's lock file |
+| Harden | 368 to 378 of 397 CIS Level 2 checks passed per machine, up from 197 to 201 |
+| Active load balancer off | Local logins interrupted for 1.9 seconds, staff logins for 2.3 |
+| Server with the PostgreSQL primary off | Local logins interrupted for 64 seconds, staff logins for 66 |
+| Server with the new primary cut off from the network | Both interrupted for 44 seconds. All 883 confirmed database writes were still there at the end |
+| Newer bundle | The lab was provisioned from it, and the full health check passed |
+| Older bundle | Rejected |
+| Outside address | Not reachable from any of the eight machines |
 
-It was the third try. The first one found [a rule that blocked Argo CD](lessons.md#an-offline-install-could-never-finish), and
-the second a mistake in the script itself. [Every step of all three](../tests/results/airgap.jsonl) is recorded, with its time.
+No login was lost in the three failures.
 
-Logins were back after 64 seconds when the server with the main database died, and after 44 when it was cut off.
-[The other numbers are here](../tests/measurements.md#without-internet).
+The script stops at the first step that fails, and this was its third attempt. In the first, [Argo CD couldn't fetch
+Git](lessons.md#an-offline-install-could-never-finish). In the second, by my notes, the script's own comparison of image names was wrong.
+[The log](../tests/results/airgap.jsonl) has the steps of all three.
+
+To repeat it, you need two bundles and a second lab beside the first. Give it its own `LAB_PREFIX`, `LAB_VIP` and `LAB_STATE_DIR`, and go through
+the same three setup steps for that state directory. Then:
+
+```bash
+tests/airgap.sh first.tar second.tar trusted-signers
+```
 
 ## What still needs the internet
 
-The operator's own computer does. `./lab setup` downloads Ansible and a few Python packages, which aren't in the signed file. A
-site without any connection would need those carried in as well.
+`./lab setup` downloads Ansible, its collections and a few Python packages to the Mac. They aren't in the bundle, so a site with no connection at all
+would have to bring those in as well.

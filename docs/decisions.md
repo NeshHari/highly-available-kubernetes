@@ -1,104 +1,217 @@
 # Design decisions
 
-These tables list the choices I made, with the reason for each one and what it costs.
+The settings that decide how fast the lab recovers are in [one table](#timing-settings) at the end.
 
-## The cluster
+## Kubernetes
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Three K3s servers with embedded etcd | etcd needs a majority, so three is the smallest cluster that survives losing one | Losing two servers stops writes |
-| The official K3s Ansible installer, pinned | It is maintained and handles upgrades; the project's own work is in load balancing, hardening and failure testing | Its behaviour has to be reviewed when upgrading |
-| etcd replaces a dead leader after about 1 second instead of K3s's 5 | Changes to Kubernetes pause for less time when the leader dies | A slow disk or network could trigger needless elections, so check this before using it on weaker hardware |
-| A server is called dead after 10 silent seconds, not 50 | The database moves only after its server is declared dead | A server frozen for 10 seconds causes a needless move |
-| A copy of cluster DNS on every server, and each server asks its own first | With one copy, losing its server stopped DNS for everyone, because Kubernetes waits 5 minutes before moving programs | Three copies use more memory. If only the DNS program crashes, lookups on that server fail until it restarts |
-| A web router on every server that handles only traffic sent to that server, with HAProxy choosing the server | HAProxy notices a dead server much sooner than Kubernetes does | If the router on one server is down, that server takes no web traffic |
+### Three K3s servers with embedded etcd
+
+etcd needs a majority of its members for every change, so three is the smallest cluster that survives the loss of one. Running etcd
+inside K3s saves three more machines.
+
+**Cost:** etcd shares its disk with Keycloak's database, so heavy writes there could slow down etcd too.
+
+### CoreDNS and Traefik on every server
+
+K3s runs one instance of each by default. When I powered off the server they were on, both were
+[down for six minutes](lessons.md#one-server-took-dns-and-the-web-with-it). Now HAProxy picks a server, and the Traefik there handles the
+connection. Pods prefer the CoreDNS on their own node.
+
+**Cost:** two more instances of each, and a CoreDNS that has failed can still be chosen until Kubernetes marks it as not ready.
+
+### The official K3s Ansible collection
+
+[k3s-ansible](https://github.com/k3s-io/k3s-ansible) installs and upgrades K3s, one server at a time in this lab. I pinned its version instead of
+writing those roles myself.
 
 ## Load balancing
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Two load balancers sharing a virtual IP (HAProxy and Keepalived) | Clients keep one address when a load balancer dies | Two more machines to patch |
-| Keepalived talks directly to its peer instead of multicast | Works on networks that block multicast, and the firewall can allow one address | Each peer must be listed |
-| A repaired load balancer doesn't take the virtual IP back | Avoids a second interruption | The active machine isn't always the same one |
-| HAProxy gives a server 0.5 seconds to answer, then tries another | A dead server no longer holds up requests | A server that is only slow may be skipped |
-| Load balancers check on each other every 0.3 seconds | The standby takes over quickly | A long pause on the network could move the address needlessly |
+### HAProxy and Keepalived on two machines
 
-## The database
+Clients use one virtual IP, whichever load balancer holds it. After a failed load balancer returns, it stays on standby, which
+avoids a second interruption. The pair talks over unicast VRRP, so it works on networks without multicast, and the firewall can allow a single
+peer.
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Three PostgreSQL copies, and a write counts only once two have it | Losing a server never loses a confirmed write | Every write waits for a second server |
-| The database's lock and the controllers keep their default limits (10 and 15 seconds) | A shorter limit caused a healthy database to shut down during an etcd election | Moving the PostgreSQL primary takes longer |
-| The database and its operator use the Kubernetes API on their own server | Losing another server can't cut them off | If K3s on that server stops, so does their access |
+**Cost:** two more machines to maintain, of which one is always idle.
 
-## Logging in
+### TLS passes through the load balancers
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Keycloak keeps login state only in the database (stateless mode) | Cached sessions made users wait for a dead Keycloak | More work for the database |
-| Keycloak gives up on a silent database after about 6 seconds | Waiting 5 minutes blocked its threads, and two of three copies never recovered | A single slow query over 5 seconds fails |
-| Keycloak also gives up on an unused database connection, after 2 silent seconds | Its own limit only starts when a connection is first used. A routine check of an unused one waited on a dead server, and nobody could log in | If the database takes over 2 seconds to answer such a check, Keycloak reconnects for nothing |
-| Keycloak starts from the image its server already has | The operator's default asks the public registry at every start, so a registry failure could keep Keycloak down | A changed image under the same version number would go unnoticed |
+HAProxy forwards encrypted connections without opening them, so the login site's private key is only inside Kubernetes.
 
-## Staff accounts
+**Cost:** HAProxy can't route or retry individual HTTP requests. It sees only connections.
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Staff accounts live in a Samba directory, which works like Windows Active Directory | Most companies already have one. Samba is free, and Windows Server is not | Samba covers most of what Windows does, not all |
-| Two directory servers on machines of their own, outside the cluster | Either can die, and a broken cluster can't take the directory with it | Two more machines |
-| Samba runs in a container built from Fedora's packages | Red Hat leaves the domain controller out of RHEL's Samba | The container needs one extra right (SYS_ADMIN) to store Windows permissions, so nothing else runs on those machines |
-| Keycloak reaches the directory through the load balancers | They skip a dead server. With a list of its own, Keycloak would wait for the dead one at every login | The load balancers must be up for staff to log in, as for everything else |
-| Keycloak only reads the directory, and asks it to check every password | One place to add, change or block a person | Nobody on the staff can log in while both directory servers are down |
-| Directory servers retry a failed copy after 30 seconds | Samba's default is 5 minutes, so a change made during a restart could be lost with the server it was made on | Slightly more traffic between the two |
+## PostgreSQL
 
-## Backups and restores
+### Synchronous replication that never falls back
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Backups go to S3 storage on a machine outside the cluster | Three copies don't help if a mistake or an attacker destroys all three | One more machine, and it is a single copy itself. Losing it loses the backups, not the service |
-| SeaweedFS for that storage | Free licence (Apache 2.0), in use since 2014, and one small program | Far less common in companies than Amazon S3, though the settings are the same |
-| The database sends its changes at least once a minute, plus a full copy every night | A disaster that destroys all three copies loses about a minute at most | More small files to store |
-| etcd is copied every hour | Nearly everything in it can also be rebuilt from Git and Ansible | Restoring it goes back up to an hour |
-| Two keys for the backups, one for the database and one for the cluster | A stolen database key can't touch the cluster's copies | Two keys to look after |
-| A restored database writes its backups to a new folder | It can never overwrite the backup it came from | Old folders have to be cleaned up by hand |
-| Ansible provides the database password | One made up by the database changed during a restore, and locked all three Keycloak instances out | The password has to be kept safe outside the cluster too |
-| Argo CD is paused during a restore, and stays paused if it fails | It would see a missing database and create an empty one | After a failed restore, someone has to finish it or switch Argo CD back on |
+A commit is confirmed only after one of the two replicas has it, so no confirmed write exists on a single server. If no replica is available,
+PostgreSQL waits instead of accepting writes that it could lose.
 
-## Changes and secrets
+**Cost:** every commit waits for the network and a second disk. If only one instance is left, commits wait for a replica and logins stop.
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Argo CD installs everything inside the cluster from Git | Git shows what should be running, and Argo CD undoes manual changes | The cluster needs to reach GitHub to change, though not to keep running |
-| Argo CD keeps its copy of Git in memory | A killed server left a half-written copy on disk, which Argo CD never repairs | It reads the whole repository again after every restart |
-| Secrets are created on the operator's computer and handed over by Ansible | No secret is ever in Git, even encrypted | A new cluster needs that computer, or a copy of its state folder |
+### CloudNativePG's default lease timings
+
+The primary has 10 seconds to renew its lease, and after a failure a replica waits 15 before it takes over. With shorter values the outage fell
+from about a minute to between 29 and 39 seconds, but [a healthy primary shut down](lessons.md#a-healthy-database-shut-itself-down) during an etcd
+election.
+
+**Cost:** losing the primary's server stops logins for 39 to 66 seconds.
+
+### The database talks to the Kubernetes API on its own server
+
+Through the usual service address, a PostgreSQL instance could be connected to the API of a server that has just failed.
+
+**Cost:** if K3s stops on a server, the PostgreSQL instance there can't renew its lease, even if the other two servers are fine.
+
+## Keycloak
+
+### Sessions stored only in PostgreSQL
+
+By default, Keycloak caches sessions on particular instances. After one had failed,
+[some refreshes got no answer for 47 seconds](lessons.md#signed-in-users-got-no-answer). The `stateless` feature removes that cache.
+
+**Cost:** every request that needs a session reads it from PostgreSQL. While the database is down, the sessions are safe but can't be used.
+
+### Synchronous session commits
+
+By default, Keycloak doesn't wait until PostgreSQL has made a session durable, so a crash can undo the newest logins.
+[Run 40](../tests/results/failover.jsonl#L40) reported three lost logins, and I turned on synchronous commits before the next run.
+
+**Cost:** each login waits for the replica as well.
+
+### Short database timeouts
+
+A connection to a server without power gets no error. It just waits. Keycloak gives up on a transaction after 5 seconds, on a new connection after 2,
+and on a read after 2 seconds without any data from PostgreSQL.
+
+**Cost:** a query that needs more than two seconds before it returns anything fails. That is fine for logins, but not for large reports or
+migrations.
+
+## Staff directory
+
+### Samba as an Active Directory domain controller
+
+I wanted Keycloak to use a directory over LDAPS, as it would with Active Directory, without a Windows licence. RHEL's Samba packages don't include
+the domain controller, so it runs in a container built from Fedora's packages.
+
+**Cost:** the container needs the `SYS_ADMIN` capability to store Windows permissions, so nothing else runs on those two machines. The lab
+exercises only accounts, groups, password checks and replication.
+
+### Keycloak checks every staff password with the directory
+
+Keycloak reads users from the directory and never stores their passwords. Once an account is blocked and the directory server in use knows it, a new
+password login fails. Sessions that already exist aren't affected. The requests go through HAProxy, which leaves out a failed directory server.
+
+**Cost:** staff can't log in while both directory servers are down.
+
+## Backups
+
+### SeaweedFS on its own machine
+
+Replicas repeat a deletion, so backups are kept outside Kubernetes. SeaweedFS is a single binary with the S3 API that the backup tools of PostgreSQL
+and K3s expect.
+
+**Cost:** there is only one. [If its disk is lost](backups.md#if-the-backup-server-fails), so are PostgreSQL's backups.
+
+### Separate keys, and a new folder after each restore
+
+PostgreSQL and etcd have a key each, for their own storage bucket. A restored database writes to a new folder, so it never overwrites the backup it
+came from.
+
+**Cost:** old folders have to be removed by hand.
+
+### Argo CD pauses during a restore
+
+Argo CD would otherwise see that the database is missing and create an empty one. If a restore fails, syncing stays paused until somebody finishes it.
+
+## Configuration and secrets
+
+### Ansible up to Argo CD, Git from there
+
+Ansible configures the operating systems, K3s and what Argo CD itself needs. Applications come from Git, where every change has a history, and
+Argo CD corrects manual changes. The cluster needs its Git remote to receive changes, but not to keep running.
+
+### No secrets in Git
+
+`./lab setup` creates the secrets in a directory on the operator's Mac, and Ansible distributes them. I didn't want to run a vault for a lab.
+
+**Cost:** that directory isn't backed up, and there is no record of who used a secret.
 
 ## Hardening
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Hardening uses the fixes that ship with RHEL's own security guide, one machine at a time | The guide is maintained and tested by others, and a bad fix can only take down one machine | Its fixes assume a normal server, so every skipped one is listed with a reason in `hardening/exceptions.txt` |
-| A machine is only restarted if its boot list is valid and login still works | One fix blocked SSH to a load balancer and stopped it from starting, so I rebuilt it | It can't catch every bad fix, which is why the others must be healthy first |
-| The machines are hardened against two checklists, STIG and CIS Level 2 | Companies ask for one or the other, and each covers things the other leaves out | They disagree in a few places, so neither can reach 100%. The file of exceptions says which one I follow |
-| Old audit logs are overwritten when they reach their limit | Keeping all of them fills the disk, and the same checklist then wants the machine switched off. Every copy would stop at about the same time | Without a central log server, the oldest records are lost |
+### Fixes from RHEL's own security guide
 
-## Without internet
+`./lab harden` runs the remediation that comes with the guide, on one machine at a time. It stops if a machine's boot list or SSH configuration is
+invalid, if the machine doesn't come back after its restart, or if the health check of the lab fails.
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Offline, every server holds every image | A registry would be one more thing that has to stay up | 1.4 GB more on each server, and a new version has to be copied to all of them |
-| Offline, both load balancers serve Git and the time | They already have to be up for anything to work, and share an address that moves | More runs on the two machines that everyone can reach |
-| Bundles are signed with OpenSSH | Every server can already check that, so nothing new has to be trusted first | The signing key has to be kept safe on the connected side |
+**Cost:** the guide assumes an ordinary server, so some rules don't fit. They are listed with reasons in
+[exceptions.txt](../hardening/exceptions.txt).
 
-## Test machines and tests
+### Both STIG and CIS Level 2
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| RHEL installed from its DVD by a kickstart file, with the DVD as the package source | Every machine starts from the same known disk, and nothing needs a Red Hat login | No security updates until a newer DVD is used |
-| Lima virtual machines | Free, scriptable, and can be killed without warning | All run on one computer, so hardware failures aren't covered |
-| The failure test writes data instead of checking a port | A write needs etcd's majority, so it proves the cluster still works | Each write takes time, which limits precision |
+The first lab follows both profiles, which conflict in places. STIG requires rsyslog to run, for example, while CIS allows only one active logging
+service. I followed STIG there. Neither profile can pass completely.
+
+### Old audit logs are overwritten
+
+STIG keeps every audit log and halts the machine when the disk is full. All machines log at a similar rate, so several could halt together. Here the
+oldest records are lost instead, because there is no central log server.
+
+## Installing without internet
+
+### Every server holds every image
+
+The images from the public registries are imported on all three Kubernetes servers, so there is no registry that has to be highly available too.
+
+**Cost:** more disk space on each server, and every new image has to be copied to all of them.
+
+### The load balancers serve Git and time
+
+Both services have to survive the loss of a machine. Git uses the virtual IP, which already does. For the time, every other machine follows both load
+balancers.
+
+**Cost:** more software on the two machines that every client can reach.
+
+### Bundles are signed with OpenSSH
+
+RHEL and macOS include OpenSSH, so checking a signature needs no other software. The list of trusted keys has to be brought in once, separately.
+
+**Cost:** there is no certificate authority behind the keys.
+
+## Test environment
+
+### Lima virtual machines on one Mac
+
+They are free, can be controlled from a script, and can be stopped without a shutdown.
+
+**Cost:** all eight share one power supply, one disk and one network, so the faults of separate hardware can't be tested.
+
+### RHEL installed from its DVD
+
+A kickstart file builds one disk image, and all packages come from the same DVD. The machines never have to be registered.
+
+**Cost:** no security updates until a newer DVD is used.
+
+## Timing settings
+
+| Setting | Default | Here | Risk of the shorter value |
+|---|---|---|---|
+| K3s: etcd election timeout | 5&nbsp;s | 1&nbsp;s | Needless elections on a slow disk or network |
+| Kubernetes: time until a silent node is `NotReady` | [50&nbsp;s](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/) | 10&nbsp;s | A server that freezes for 10 seconds can trigger a failover |
+| Keepalived: VRRP announcements | [1&nbsp;s](https://www.keepalived.org/manpage.html) | 0.3&nbsp;s | A short network pause can move the virtual IP |
+| HAProxy: connect timeout and health checks | [None, 2&nbsp;s](https://docs.haproxy.org/3.0/configuration.html) | 0.5&nbsp;s | A slow server can be left out |
+| Keycloak: transaction timeout | [5&nbsp;min](https://www.keycloak.org/server/all-config) | 5&nbsp;s | Slow queries fail |
+| PostgreSQL driver: read without data | [None](https://jdbc.postgresql.org/documentation/use/) | 2&nbsp;s | Slow queries fail |
+| PostgreSQL: replica looks for the new primary | [5&nbsp;s](https://www.postgresql.org/docs/18/runtime-config-replication.html#GUC-WAL-RETRIEVE-RETRY-INTERVAL) | 1&nbsp;s | A little more work while waiting |
+| Samba: retry after failed replication | 5&nbsp;min | 30&nbsp;s | A little more traffic |
 
 ## If a Keycloak update gets stuck
 
-Kubernetes replaces the copies one at a time and waits for each to be healthy. A copy that was already unhealthy then
-blocks the update that would fix it, while the others keep serving. Delete that one pod, and it returns with the new
-settings.
+Keycloak runs as a StatefulSet, which replaces one pod at a time and waits until each one is ready. A pod that isn't ready can hold up the whole update,
+[even if the fix is already in the new configuration](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#forced-rollback).
+
+1. `./lab kubectl get pods --namespace=keycloak --label-columns=controller-revision-hash` shows which pod isn't ready, and which revision each pod has.
+2. `./lab kubectl describe pod --namespace=keycloak POD` and `./lab kubectl logs --namespace=keycloak POD` show why.
+3. If that pod has the new revision, the new configuration may be the cause. Correct it in Git first and let Argo CD apply it.
+4. If the other two pods are ready, delete the one that isn't with `./lab kubectl delete pod --namespace=keycloak POD`. It should return with the
+   newest configuration.

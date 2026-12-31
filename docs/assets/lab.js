@@ -58,15 +58,20 @@ function start(stage) {
   strip.setAttribute("aria-hidden", "true"); // the caption says the same in words
   const tape = make("div", "tape");
   const verdict = make("span", "verdict");
-  verdict.textContent = "getting through";
-  strip.append(make("span", "", "Logins"), tape, verdict);
+  verdict.textContent = "succeeding";
+  strip.append(make("span", "", "Simulated staff logins"), tape, verdict);
   const caption = make("div", "caption");
   const words = make("p");
   const control = make("button", "control");
   control.type = "button";
   caption.append(words, control);
+  const foot = make("div", "foot");
+  const measured = make("span");
+  const hold = make("button", "hold");
+  hold.type = "button";
+  foot.append(measured, hold);
   picture.append(canvas, names);
-  desk.append(strip, caption);
+  desk.append(strip, caption, foot);
   stage.replaceChildren(picture, desk);
 
   const machines = {};
@@ -113,35 +118,35 @@ function start(stage) {
       show: { lb1: [-4.3, -1.35], lb2: [-4.3, 1.35], cp1: [0, -2.7], cp2: [0, 0], cp3: [0, 2.7], dc1: [4.3, -2.7], dc2: [4.3, 0], backup: [4.3, 2.9] },
       people: [-7.4, 0],
       wires: [[-7, 0, -1.5, 0], [-4.3, -1.35, -4.3, 1.35], [1.5, 0, 4.3, 0], [4.3, -2.7, 4.3, 2.9]],
-      labels: [["Load balancers", -4.3, 3], ["Kubernetes", 0, 4.95], ["Directories", 6.2, -1.2], ["Backup", 4.3, 4.5], ["Users", -7.4, 1.6]],
+      labels: [["Load balancers", -4.3, 3], ["Kubernetes", 0, 4.95], ["Directories", 6.2, -1.2], ["Backup", 4.3, 4.5], ["Users", -7.4, 1.6], ["Virtual IP", "front"], ["Primary", "main", 0, "0%"]],
       every: 0.7,
       dot: login,
       small: {
         turn: 0.32, tilt: 0.76, tray: [1.6, 4.9],
         show: { lb1: [-3.5, -1.7], lb2: [-3.5, 1.7], cp1: [0, -3.2], cp2: [0, 0], cp3: [0, 3.2], dc1: [3.5, -3.2], dc2: [3.5, -0.4], backup: [3.6, 4.3] },
         people: null, wires: [[-6, 0, -1.6, 0], [-3.5, -1.7, -3.5, 1.7], [1.6, 0, 3.5, 0], [3.5, -3.2, 3.5, 4.3]],
-        labels: [["Load balancers", -4.6, 3.75, "var(--balancer-offset, -50%)"], ["Kubernetes", 0, 5.8], ["Directories", 4.1, 1.25], ["Backup", 3.6, 6]],
+        labels: [["Load balancers", -4.6, 3.75, "var(--balancer-offset, -50%)"], ["Kubernetes", 0, 5.8], ["Directories", 4.1, 1.25], ["Backup", 3.6, 6], ["Virtual IP", "front"], ["Primary", "main"]],
       },
     },
     front: {
       turn: -0.35, tilt: 0.5,
       show: { lb1: [-2.3, 0], lb2: [2.3, 0] },
-      labels: [["lb1", -2.3, 1.95], ["lb2", 2.3, 1.95], ["Shared IP", "address"]],
-      extra: [[0, 3.1, 0]],
+      labels: [["lb1", -2.3, 1.95], ["lb2", 2.3, 1.95], ["Virtual IP", "address"]],
+      extra: [[0, 3.1, 0], [4.4, 0, 0]],
       every: 0.85,
       dot() {
         const spare = other(BALANCERS, front);
         if (!off.has(front) && !off.has(spare) && asked++ % 2) return send([at(front, 0), at(spare, 0)], "signal");
         const holder = [address.x.value, address.y.value, address.z.value];
-        send([fixed(holder[0] - 1.2, 0.3, 4.2), () => [address.x.value, address.y.value, address.z.value], at(front, 1)], "work", { failed: off.has(front) });
+        send([fixed(holder[0] - 1.2, 0.3, 3), () => [address.x.value, address.y.value, address.z.value], at(front, 1)], "work", { failed: off.has(front) });
       },
       story: () => {
         const [holder, spare] = [front, other(BALANCERS, front)];
         return [
-          [4.5, `${machines[holder].name} has the address. The standby listens for its signal.`],
-          [2.4, "The signal stops.", () => off.add(holder)],
-          [4.2, `${machines[spare].name} takes over the shared IP address.`, () => (front = spare)],
-          [3.6, `${machines[holder].name} returns as the standby.`, () => off.delete(holder)],
+          [4.5, `${holder} holds the virtual IP. ${spare} listens for its announcements.`],
+          [2.4, `The announcements from ${holder} stop.`, () => off.add(holder)],
+          [4.2, `${spare} takes over the virtual IP.`, () => (front = spare)],
+          [3.6, `${holder} returns as the standby.`, () => off.delete(holder)],
         ];
       },
     },
@@ -161,18 +166,18 @@ function start(stage) {
       },
       extraTop: 1.2,
       story: () => [
-        [3.2, "Traefik opens the encrypted connection.", () => (scene.layer = TRAEFIK)],
-        [3.2, "Keycloak checks who you are.", () => (scene.layer = KEYCLOAK)],
-        [3.2, "PostgreSQL saves your session.", () => (scene.layer = POSTGRES)],
-        [3.2, "etcd holds what Kubernetes needs to know.", () => (scene.layer = ETCD)],
-        [4.4, "With cp2 offline, cp1 and cp3 still run all four services.", () => { off.add("cp2"); scene.layer = TRAEFIK; }],
-        [2, "Kubernetes server cp2 is back online.", () => off.delete("cp2")],
+        [3.2, "Traefik terminates TLS.", () => (scene.layer = TRAEFIK)],
+        [3.2, "Keycloak checks the password.", () => (scene.layer = KEYCLOAK)],
+        [3.2, "PostgreSQL stores the session.", () => (scene.layer = POSTGRES)],
+        [3.2, "etcd stores the state of the Kubernetes cluster.", () => (scene.layer = ETCD)],
+        [4.4, "cp2 is off. cp1 and cp3 still run all four services.", () => { off.add("cp2"); scene.layer = TRAEFIK; }],
+        [2, "cp2 is back.", () => off.delete("cp2")],
       ],
     },
     database: {
       turn: 0.3, tilt: 0.52, only: POSTGRES,
       show: ROW,
-      labels: [["cp1", -3.1, 1.65], ["cp2", 0, 1.65], ["cp3", 3.1, 1.65], ["Primary’s lock", "lock"]],
+      labels: [["cp1", -3.1, 1.65], ["cp2", 0, 1.65], ["cp3", 3.1, 1.65], ["Primary’s lease", "lock"]],
       extra: [[0, 0, 4]],
       every: 0.55,
       dot: () => {
@@ -182,9 +187,9 @@ function start(stage) {
         const [old, next] = [main, other(SERVERS, main)];
         return [
           [4.5, `The primary on ${old} sends each change to both replicas.`, () => { lock.here.goal = 1; lock.left.goal = 1; }],
-          [2.8, `The primary on ${old} stops responding.`, () => off.add(old)],
-          [3.8, "Both replicas wait for the primary’s lock to expire.", () => { scene.waiting = true; lock.left.goal = 0; }],
-          [4.2, `The replica on ${next} becomes the primary.`, () => { scene.waiting = false; main = next; lock.left.goal = 1; }],
+          [2.8, `The primary on ${old} stops.`, () => off.add(old)],
+          [3.8, "The replicas wait until the old primary’s lease has expired.", () => { scene.waiting = true; lock.left.goal = 0; }],
+          [4.2, `The replica on ${next} is promoted to primary.`, () => { scene.waiting = false; main = next; lock.left.goal = 1; }],
           [3, `PostgreSQL on ${old} rejoins as a replica.`, () => off.delete(old)],
         ];
       },
@@ -203,26 +208,26 @@ function start(stage) {
       story: () => {
         const gone = scene.turn++ % 2 ? "dc2" : "dc1";
         return [
-          [4.5, "Keycloak asks either directory whether the password is right."],
-          [4.5, `${machines[gone].name} stops, so the other one answers every time.`, () => off.add(gone)],
-          [3, `${machines[gone].name} rejoins and copies the changes it missed.`, () => off.delete(gone)],
+          [4.5, "Keycloak checks staff passwords with either directory server."],
+          [4.5, `${gone} stops. HAProxy sends every check to ${other(DIRECTORIES, gone)}.`, () => off.add(gone)],
+          [3, `${gone} is back and copies the changes it missed.`, () => off.delete(gone)],
         ];
       },
     },
     backups: {
       turn: 0.36, tilt: 0.5, only: POSTGRES,
       show: { cp1: [-3.4, -2.5], cp2: [-3.4, 0], cp3: [-3.4, 2.5], backup: [3.4, 0] },
-      labels: [["PostgreSQL", -3.4, 4.25], ["Backup", 3.4, 1.95]],
+      labels: [["PostgreSQL", -3.4, 4.25], ["Backup server", 3.4, 1.95]],
       every: 0.5,
       dot: () => {
         if (scene.restoring) for (const id of SERVERS) send([at("backup"), at(id, POSTGRES)], "copy");
         else if (!off.has(main)) send([at(main, POSTGRES), at("backup")], "copy");
       },
       story: () => [
-        [4.5, "PostgreSQL sends changes to the backup server."],
-        [3, "Suppose all three copies of the database are lost.", () => SERVERS.forEach((id) => off.add(id))],
-        [3.4, "The restore uses the latest backup and archived changes.", () => (scene.restoring = true)],
-        [3.6, "Three new copies, and people can log in again.", () => { scene.restoring = false; off.clear(); }],
+        [4.5, "PostgreSQL archives its write-ahead log on the backup server."],
+        [3, "All three PostgreSQL instances are deleted.", () => SERVERS.forEach((id) => off.add(id))],
+        [3.4, "The restore starts from the last full backup, then replays the log.", () => (scene.restoring = true)],
+        [3.6, "Three new instances are running, and logins succeed again.", () => { scene.restoring = false; off.clear(); }],
       ],
     },
   };
@@ -262,13 +267,13 @@ function start(stage) {
     tape.append(make("i", good ? "" : "no"));
     tape.firstChild.remove();
     tape.animate([{ translate: `${100 / BLOCKS}%` }, { translate: "0" }], { duration: 320, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" });
-    verdict.textContent = good ? "getting through" : "failing";
+    verdict.textContent = good ? "succeeding" : "failing";
     strip.classList.toggle("bad", !good);
   }
   function restore() {
     off.clear();
     [front, main, dots] = ["lb1", "cp1", []];
-    verdict.textContent = "getting through";
+    verdict.textContent = "succeeding";
     strip.classList.remove("bad");
     handover = null;
     scene.waiting = false;
@@ -276,7 +281,15 @@ function start(stage) {
     settle();
   }
   // A test result further down the page can be tried here. Its name says which role stops.
-  const roles = { balancer: () => front, primary: () => main, server: () => SERVERS.find((id) => id !== main), directory: () => "dc1" };
+  const roles = { balancer: () => front, primary: () => main, server: () => SERVERS.find((id) => id !== main), directory: () => "dc1", backup: () => "backup" };
+  // What the tests on the finished system measured (docs/failures.md). The model itself is much faster.
+  const MEASURED = {
+    balancer: "Measured: no staff login for 1.2 to 2.3 s.",
+    primary: "Measured: no staff login for 44 to 66 s.",
+    server: "Measured: no staff login for up to 0.7 s.",
+    directory: "Measured: no staff login for 1.2 to 2.3 s.",
+    backup: "Measured: no login was interrupted.",
+  };
   let tried = 0;
   function attempt(role) {
     if (view !== "all") return;
@@ -285,32 +298,33 @@ function start(stage) {
   }
   function toggle(id) {
     if (view !== "all") return;
+    const role = id === front ? "balancer" : id === main ? "primary" : id === "backup" ? id : SERVERS.includes(id) ? "server" : DIRECTORIES.includes(id) ? "directory" : "";
     if (!off.delete(id)) off.add(id);
+    measured.textContent = (off.size === 1 && off.has(id) && MEASURED[role]) || SIMULATED;
     // Logins on their way through this machine stop where they are, unless two copies of the database already have them
     for (const dot of dots) if (off.has(id) && dot.safe && !dot.over && dot.through.includes(id)) Object.assign(dot, { failed: true, stuck: true });
     nextDot = Math.min(nextDot, 0.15);
     handover = null;
-    const { name } = machines[id];
     const gone = off.has(id);
     const spare = alive(BALANCERS)[0];
-    let text = `${name} is back online.`;
-    if (!spare) text = "Both load balancers are off, so nobody can get in.";
-    else if (!majority()) text = "Fewer than two servers are available. Logins stop.";
-    else if (!alive(DIRECTORIES).length) text = "Both directories are off, so no staff password can be checked.";
+    let text = `${id} is back on.`;
+    if (!spare) text = "Both load balancers are off. All logins fail.";
+    else if (!majority()) text = "Only one server or none is left. All logins fail.";
+    else if (!alive(DIRECTORIES).length) text = "Both directory servers are off. No staff password can be checked.";
     else if (off.has(front)) {
-      text = `${machines[front].name} held the address.`;
-      handover = { wait: 1.5, act: () => (front = spare), text: `${machines[spare].name} has the address now.` };
+      text = `${front} held the virtual IP. ${spare} waits for its announcements.`;
+      handover = { wait: 1.5, act: () => (front = spare), text: `${spare} holds the virtual IP now.` };
     } else if (off.has(main)) {
       const next = alive(SERVERS)[0];
       scene.waiting = true;
-      text = `${machines[main].name} hosted the PostgreSQL primary. The replicas wait for its lock to expire.`;
-      handover = { wait: 5, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} now hosts the PostgreSQL primary.` };
+      text = `${main} ran the PostgreSQL primary. The replicas wait until its lease has expired.`;
+      handover = { wait: 5, act: () => { main = next; scene.waiting = false; }, text: `The replica on ${next} is the primary now.` };
     } else if (gone) {
       text = {
-        lb: `${name} was on standby. Logins continue.`,
-        cp: `${name} is offline. The other two servers handle logins.`,
-        dc: `${name} is offline. The other directory checks staff passwords.`,
-        ba: "The backup server is offline. Logins continue.",
+        lb: `${id} was the standby. Logins continue.`,
+        cp: `${id} is off. The other two servers handle the logins.`,
+        dc: `${id} is off. HAProxy sends password checks to ${other(DIRECTORIES, id)}.`,
+        ba: "The backup server is off. Logins don’t need it.",
       }[id.slice(0, 2)];
     }
     if (!off.has(main) || !majority()) scene.waiting = false;
@@ -323,8 +337,8 @@ function start(stage) {
     if (off.has(main)) {
       const next = alive(SERVERS)[0];
       scene.waiting = true;
-      tell("The address has moved. The database is waiting for its lock to expire.");
-      handover = { wait: 5, act: () => { main = next; scene.waiting = false; }, text: `${machines[next].name} now hosts the PostgreSQL primary.` };
+      tell("The virtual IP has moved. The replicas wait until the old primary’s lease has expired.");
+      handover = { wait: 5, act: () => { main = next; scene.waiting = false; }, text: `The replica on ${next} is the primary now.` };
       if (CALM.matches) return passOn();
       return settle();
     }
@@ -362,6 +376,9 @@ function start(stage) {
     const has = Boolean(SCENES[view].story);
     control.textContent = has ? (CALM.matches ? "Next" : paused ? "Play" : "Pause") : off.size ? "Switch back on" : "Switch one off";
     strip.hidden = has || CALM.matches;
+    hold.hidden = has || CALM.matches;
+    hold.textContent = paused ? "Play" : "Pause";
+    hold.setAttribute("aria-label", paused ? "Play the animation" : "Pause the animation");
   }
   control.addEventListener("click", () => {
     if (!SCENES[view].story) {
@@ -374,7 +391,16 @@ function start(stage) {
       wake();
     }
   });
-  const invite = () => tell(CALM.matches ? "Press a power button to switch a machine off." : "Each light is a login. Press a power button to stop a machine.");
+  hold.addEventListener("click", () => {
+    paused = !paused;
+    label();
+    wake();
+  });
+  const SIMULATED = "A simulation. Time is compressed.";
+  const invite = () => {
+    measured.textContent = SIMULATED;
+    tell(CALM.matches ? "Press a power button to switch a machine off." : "Each light is a staff login. Press a power button to switch a machine off.");
+  };
 
   function open(name, now) {
     view = name;
@@ -386,12 +412,13 @@ function start(stage) {
       names.getAnimations().forEach(animation => animation.cancel());
       names.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 460, duration: 220, fill: "backwards" });
     }
+    measured.textContent = SIMULATED;
     [off, dots, scene, handover, paused] = [new Set(), [], { turn: 0 }, null, CALM.matches];
     [front, main, nextDot, asked] = ["lb1", "cp1", 0.5, 0];
     [lock.here.goal, lock.left.goal] = [0, 1];
     for (const element of pool.splice(0)) element.remove();
     for (const [text, x, z, align] of shown.labels) {
-      const element = make("span", "name", text);
+      const element = make("span", x === "front" || x === "main" ? "name role" : "name", text);
       if (align) element.style.setProperty("--x", align);
       Object.assign(element, { spot: [x, z] });
       pool.push(element);
@@ -512,7 +539,7 @@ function start(stage) {
       return [Math.min(...along), Math.max(...along)];
     };
     const [[left, rightmost], [low, high], [, close]] = [range(right), range(up), range(back)];
-    const [sides, ends] = NARROW.matches ? [34, height < 180 ? 12 : 18] : [56, height < 280 ? 20 : 34]; // room for names at the edges, in pixels
+    const [sides, ends] = NARROW.matches ? [34, height < 180 ? 12 : 18] : [74, height < 280 ? 20 : 34]; // room for names at the edges, in pixels
     const far = 4.2 * Math.max((rightmost - left) / 2 / (width / height) / (1 - (2 * sides) / width), (high - low) / 2 / (1 - (2 * ends) / height)) + close;
     const middle = [(left + rightmost) / 2, (low + high) / 2];
     const [x, y, z] = [0, 1, 2].map((i) => right[i] * middle[0] + up[i] * middle[1]);
@@ -638,7 +665,12 @@ function start(stage) {
         put(element, [-4.45, y, 1.6], matrix, machines.cp1.open.value > 0.6);
       } else if (element.spot[0] === "address") put(element, [address.x.value, address.y.value + 0.75, address.z.value], matrix, address.here.value > 0.7);
       else if (element.spot[0] === "lock") put(element, [0, 0, 3.85], matrix, lock.here.value > 0.7);
-      else put(element, [element.spot[0], 0, element.spot[1]], matrix);
+      else if (element.spot[0] === "front" || element.spot[0] === "main") { // the machine that has the role now
+        const { id, x, z, here } = machines[element.spot[0] === "front" ? front : main];
+        const above = small || id === front;
+        const spot = above ? [x.value, layerAt(id, id === front ? 1 : TRAEFIK).y + (small ? 1.5 : 1.15), z.value] : [x.value + WIDE + 0.25, layerAt(id, POSTGRES).y, z.value];
+        put(element, spot, matrix, here.value > 0.7 && !off.has(id));
+      } else put(element, [element.spot[0], 0, element.spot[1]], matrix);
     }
 
     dots = dots.filter((dot) => {
@@ -749,27 +781,27 @@ function start(stage) {
   });
 
   // "Try it" on a test result: go up to the model, and switch that machine off once it is in view
+  let wanted = null;
   for (const run of document.querySelectorAll(".run[data-stop]")) {
     const press = make("button", "control", "Try it");
     press.type = "button";
     press.setAttribute("aria-label", `Try it in the model: ${run.querySelector("h3").textContent.replace("¶", "").trim()}`);
     press.addEventListener("click", () => {
-      const go = () => setTimeout(() => {
-        attempt(run.dataset.stop);
+      const goal = page.home();
+      const end = performance.now() + 4000;
+      const request = (wanted = {});
+      scrollTo({ top: goal, behavior: CALM.matches ? "auto" : "smooth" });
+      const check = () => {
+        if (wanted !== request || performance.now() > end) return; // another button was pressed, or the visitor went elsewhere
+        if (Math.abs(scrollY - goal) > 2 || view !== "all") return requestAnimationFrame(check);
         control.focus({ preventScroll: true });
-      }, 450);
-      let late = 0;
-      const arrived = () => {
-        clearTimeout(late);
-        removeEventListener("scrollend", arrived);
-        go();
+        setTimeout(() => wanted === request && attempt(run.dataset.stop), CALM.matches ? 0 : 350);
       };
-      addEventListener("scrollend", arrived);
-      late = setTimeout(arrived, 2500); // for browsers that don't say when scrolling ends
-      scrollTo({ top: 0, behavior: CALM.matches ? "auto" : "smooth" });
+      check();
     });
     run.append(press);
   }
+  document.querySelector(".body > .key")?.append(make("span", "", "“Try it” switches the machine off in the model above."));
 
   readColors();
   document.documentElement.classList.add("has-model");

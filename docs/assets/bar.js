@@ -44,6 +44,33 @@ for (const drawing of document.querySelectorAll(".md-typeset p > img:not(#stage 
   drawing.after(link);
 }
 
+// Without WebGL the home page shows the drawing alone, so it needs a full-size view too.
+const drawn = document.querySelector("#stage img");
+if (drawn) {
+  const link = Object.assign(document.createElement("a"), { href: drawn.src, className: "diagram-link", textContent: "Open full diagram" });
+  drawn.after(link);
+}
+
+// On phones, tables with many columns or long texts turn into cards. The style sheet needs each column's name for that.
+for (const table of document.querySelectorAll(".md-typeset table:not([class])")) {
+  const heads = [...table.querySelectorAll("thead th")].map((head) => head.textContent.trim());
+  const cells = [...table.querySelectorAll("tbody td")];
+  for (const cell of cells) if (cell.textContent.trim().length < 12) cell.dataset.tight = ""; // keeps "44–64 s" on one line
+  const longest = Math.max(...cells.filter((cell) => cell.cellIndex > 0).map((cell) => cell.textContent.trim().length));
+  if (heads.length < 4 && !(heads.length === 3 && longest > 24)) continue;
+  for (const cell of cells) cell.dataset.label = heads[cell.cellIndex];
+  table.dataset.stack = "";
+  if (longest <= 24) table.dataset.short = "";
+}
+
+// On phones the button for the page's contents is in the top bar, and shows only an icon.
+document.querySelector(".md-sidebar-button")?.setAttribute("title", "On this page");
+document.addEventListener("click", (event) => {
+  const open = document.querySelector("#__toc:checked");
+  const list = event.target.closest(".md-sidebar--secondary");
+  if (open && (!list || event.target.closest("a"))) open.checked = false;
+});
+
 // Zensical mounts search in an open shadow root. Load its styles on first focus.
 document.addEventListener("focusin", event => {
   const field = event.composedPath()[0];

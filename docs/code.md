@@ -1,66 +1,105 @@
 # Map of the code
 
-Start with `lab`, the only program you run. Each of its commands is one Bash function.
+`./lab` is the entry point, a Bash script with one function per command. It starts Ansible to configure the machines. For tests, restarts and
+status it also runs commands on them directly, over SSH.
 
-```text
-lab                 every command
-lab.env             versions, sizes and addresses
+| Path | Contents |
+|---|---|
+| [lab](../lab), [lab.env](../lab.env) | Every command, and the versions, sizes and addresses it uses |
+| [ansible](../ansible) | Playbooks, inventory and one role per job |
+| [gitops](../gitops) | The applications that Argo CD deploys, one folder each |
+| [tests](../tests) | The failure and restore tests, with [all their results](../tests/results) |
+| [hardening](../hardening) | The security rules that are skipped, with reasons |
+| [offline](../offline) | The list of downloads for an installation without internet |
+| [image](../image) | The kickstart file for the RHEL disk image |
+| [docs](../docs) | These pages, and the script that draws the diagrams |
 
-image/              the answers for an unattended RHEL install
-ansible/            sets up the machines
-  inventory/          which machines there are, and K3s's settings
-  playbooks/          site (build), verify, scan, backup, two restores
-  roles/              one folder per job, see below
-gitops/             what Argo CD installs inside the cluster, one folder per application
-hardening/          the security rules that are skipped, with reasons
-offline/            what an installation without internet needs to bring
-tests/              kills machines, destroys data, measures
-  results/            every measurement so far, explained in measurements.md
-docs/               these pages, and the script that draws the pictures
-zensical.toml       settings for the website, which ./lab docs builds from docs/
+## From a failure to a result
+
+This is what happens during `./lab failover database`:
+
+1. `cmd_failover` in [lab](../lab) runs `./lab verify`, then calls `run_failover` in [tests/failover.sh](../tests/failover.sh).
+2. `run_failover` finds the server with the PostgreSQL primary and starts six clients on another server. The Kubernetes client is
+   [probe.sh](../tests/probe.sh), and the other five are in [probe_net.py](../tests/probe_net.py). Each writes a line with the time
+   and result of every attempt.
+3. Once every client has logged ten successes, it stops the virtual machine with `limactl stop --force`.
+4. The clients keep going until their requests have been stable for a while, or for three minutes at most. The login clients
+   then use the refresh token of every login that succeeded.
+5. `worst_gap` calculates the longest time between two successes for each client. If a client never succeeded again, its last attempt ends the gap.
+6. One line is added to [failover.jsonl](../tests/results/failover.jsonl). Then the machine is started again.
+
+[Run 96](../tests/results/failover.jsonl#L96) had the longest outage on the finished system. Its line, with some fields left out:
+
+```json
+{
+  "date": "2026-12-31T10:48:41Z",
+  "killed": "cp1",
+  "etcd_leader": true,
+  "database_primary": true,
+  "settings": "offline, hardened",
+  "outage_ms_max": 1761,
+  "login_outage_ms_max": 64101,
+  "directory_outage_ms_max": 65909,
+  "session_outage_ms_max": 66289,
+  "recovered": true,
+  "failed_logins": 31,
+  "lost_logins": 0,
+  "unchecked_logins": 0
+}
 ```
 
-## What happens during `./lab provision`
+| Field | Meaning |
+|---|---|
+| `outage_ms_max` | Longest gap between writes to the Kubernetes API, in milliseconds |
+| `login_`, `directory_` and `session_outage_ms_max` | The same for local logins, staff logins and session refreshes |
+| `recovered` | Whether the last attempt in every client's log succeeded |
+| `failed_logins` | Local logins that failed during the whole run |
+| `lost_logins` | Logins that succeeded, but whose refresh token was rejected at the end |
+| `unchecked_logins` | Logins that succeeded, but whose refresh token got no answer within a minute |
 
-It runs [site.yml](../ansible/playbooks/site.yml) from top to bottom. The order matters:
+`./lab failover split` adds the confirmed and lost database writes, and saves what each PostgreSQL instance answered around the cut in
+[tests/results/split](../tests/results/split).
 
-| Step | Role | Why there |
+## Provisioning
+
+`./lab provision` runs [site.yml](../ansible/playbooks/site.yml), which applies these roles in order. `loadbalancer`, `directory` and K3s itself take
+one machine at a time, and the others take their whole group at once.
+
+| Role | Job | Why at this point |
 |---|---|---|
-| 1 | `no_internet` | Only for offline installs. First, so that nothing after it can use the internet unnoticed |
-| 2 | `dvd_repo`, `base` | Packages, SELinux, firewall, clocks, on all machines |
-| 3 | `offline` | Only for offline installs. Time and images from inside the platform |
-| 4 | `loadbalancer` | The shared address must exist before the servers join through it |
-| 5 | `git_mirror` | Only for offline installs. A copy of Git for Argo CD |
-| 6 | `backup_storage` | Ready before the first backup is sent |
-| 7 | `directory` | The first server creates the directory, the second joins it |
-| 8 | `failure_detection` | How fast the servers notice a dead one. K3s reads this when it starts |
-| 9 | K3s's own installer | [k3s-ansible](https://github.com/k3s-io/k3s-ansible), pinned, one server at a time |
-| 10 | `core_services` | DNS and a web router on every server |
-| 11 | `platform_secrets`, `argocd` | Hands over the keys, then starts Argo CD, which installs the rest from `gitops/` |
+| `no_internet` | Rejects internet traffic, offline installs only | First, so that no later role can use the internet unnoticed |
+| `dvd_repo`, `base` | Package source, SELinux, firewall, clocks, SSH | Everything else needs them |
+| `offline` | Time server and container images, offline installs only | K3s needs both when it starts |
+| `loadbalancer` | HAProxy and Keepalived | The servers join the cluster through the virtual IP |
+| `git_mirror` | A copy of this repository, offline installs only | Argo CD reads from it later |
+| `backup_storage` | SeaweedFS | K3s sends its first snapshot soon after it starts |
+| `directory` | Samba | Keycloak connects to it |
+| `failure_detection` | Heartbeat settings of the servers | K3s reads them when it starts |
+| [k3s-ansible](https://github.com/k3s-io/k3s-ansible) | K3s | It forms the cluster that everything below runs in |
+| `core_services` | CoreDNS and Traefik on every server | Argo CD needs DNS |
+| `platform_secrets`, `argocd` | Secrets, then Argo CD, which deploys the rest | Applications need their secrets |
 
 ## Where to change things
 
-| You want to | Look at |
+| To change | Edit |
 |---|---|
-| Change a version of K3s, or a machine's size | [lab.env](../lab.env) |
-| Change how fast a dead load balancer is replaced | [keepalived.conf.j2](../ansible/roles/loadbalancer/templates/keepalived.conf.j2) |
-| Change how fast a dead server is skipped | [haproxy.cfg.j2](../ansible/roles/loadbalancer/templates/haproxy.cfg.j2) |
-| Change when a server counts as dead | [k3s_cluster.yml](../ansible/inventory/group_vars/k3s_cluster.yml) |
-| Change how the database replicates | [database.yaml](../gitops/keycloak/database.yaml) |
-| Change Keycloak | [keycloak.yaml](../gitops/keycloak/keycloak.yaml) |
-| Add an application | A new folder in `gitops/`. Argo CD finds it by itself |
-| Skip a security rule | [exceptions.txt](../hardening/exceptions.txt), with a reason |
-| Redraw the pictures on these pages | [draw.py](pictures/draw.py) |
-| Change the top bar of the website | [bar.js](assets/bar.js) for the block that moves, [site.css](assets/site.css) for how it looks |
-| Change the model on the home page | [lab.js](assets/lab.js) for what it shows, [scroll.js](assets/scroll.js) for how it follows the page, [model.js](assets/model.js) for how it is drawn |
-| Change what a shared link to the website shows | [main.html](../docs/.theme/main.html), and [preview.jpg](assets/preview.jpg) for the picture |
-| Change the colours of the website | [site.css](assets/site.css), and the top of [draw.py](pictures/draw.py) |
+| K3s's version or a machine's size | [lab.env](../lab.env) |
+| How soon the virtual IP moves | [keepalived.conf.j2](../ansible/roles/loadbalancer/templates/keepalived.conf.j2) |
+| How soon HAProxy drops a server | [haproxy.cfg.j2](../ansible/roles/loadbalancer/templates/haproxy.cfg.j2) |
+| How soon Kubernetes marks a server as lost | [k3s_cluster.yml](../ansible/inventory/group_vars/k3s_cluster.yml) |
+| PostgreSQL's replication and failover | [database.yaml](../gitops/keycloak/database.yaml) |
+| Keycloak | [keycloak.yaml](../gitops/keycloak/keycloak.yaml) |
+| The set of applications | Add a folder to [gitops](../gitops). Argo CD finds it |
+| The skipped security rules | [exceptions.txt](../hardening/exceptions.txt) |
+| The diagrams on this site | [draw.py](../docs/pictures/draw.py) |
+| The 3D model on the front page | [lab.js](../docs/assets/lab.js) for the scenes, [model.js](../docs/assets/model.js) for the drawing |
+| The look of this site | [site.css](../docs/assets/site.css) and [bar.js](../docs/assets/bar.js) |
 
-## How it is checked
+## Checks
 
-`./lab check` runs on every pull request and takes no virtual machine. It lints the Bash, YAML and Ansible, and tests the
-measuring scripts against simulated machines with a known outage.
+`./lab check` needs no virtual machines. It runs in GitHub Actions on pull requests and on every push to `main`. It lints the Bash, YAML and Ansible
+code. It also runs [selftest.sh](../tests/selftest.sh), which feeds the measuring scripts simulated logs with a known outage and checks the result.
 
-`./lab verify` runs against the real machines. It checks some 20 things, from "the clocks are right" to "a member of staff
-can log in, and brings their group along". Every kill test runs it first, so a test never starts on a system that was already
-broken.
+`./lab verify` tests the running lab. Among other things, it checks that every clock follows a time server, one load balancer holds the virtual IP,
+all three servers vote in etcd, both PostgreSQL replicas are streaming, and Argo CD has installed the newest commit. It also looks for backups and logs
+in with a local and a staff account. The full list is in [verify.yml](../ansible/playbooks/verify.yml).

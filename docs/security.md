@@ -1,98 +1,104 @@
 # Security
 
-I hardened one machine at a time and tested a login after each restart. The [remaining risks](#remaining-risks)
-include unencrypted backups on disk and a plain HTTP hop inside the cluster.
+I hardened the machines with the fixes from RHEL's own security guide. In OpenSCAP scans, they passed 50 to 51% of the CIS Level 2 checks before
+and 93 to 95% afterwards. The biggest gaps are under [remaining risks](#remaining-risks).
 
-## Hardening
+## Scan results { #hardening-results }
 
-`./lab scan` runs an OpenSCAP scan on each machine using the guide supplied with RHEL. `./lab harden` then applies
-the guide's own fixes for whatever failed. The guide has several checklists, and the machines are hardened against two of them.
+`./lab scan` runs OpenSCAP with the guide from the RHEL DVD, and `./lab harden` applies the guide's fixes for the rules that failed. A scan result
+doesn't certify a machine as compliant.
 
-First STIG, with 405 checks:
+**CIS Level 2, server profile.** These are the eight machines [installed offline](offline.md), which were hardened for this profile only.
+[The results](../tests/results/hardening.jsonl#L58-L73) list every rule that failed.
 
-| Machines | Passed on a fresh install | Passed after hardening |
+| Machines | Before | After, of 397 checks |
 |---|---|---|
-| Load balancers | 166 | 355 (88%) |
-| Kubernetes servers | 161 | 349 (86%) |
-| Backup server | 167 | 355 (88%) |
-| Directory servers | 165 and 167 | 353 and 355 (87 and 88%) |
+| Load balancers | 200 (50%) | 378 (95%) |
+| Backup server | 201 (51%) | 378 (95%) |
+| Directory servers | 199 and 201 (50 and 51%) | 375 and 377 (94 and 95%) |
+| Kubernetes servers | 197 (50%) | 368 (93%) |
 
-Then CIS Level 2 for servers, with 397 checks. STIG had already covered three quarters of it:
+**STIG.** The first lab was hardened for STIG and then for CIS Level 2 as well. The "after" scans ran once both were done, and
+[their results](../tests/results/hardening.jsonl#L50-L57) hold only the counts. In [the CIS scans](../tests/results/hardening.jsonl#L42-L49) of
+those machines, the "after" counts were the same as above.
 
-| Machines | Passed with STIG alone | Passed after hardening for CIS too |
+| Machines | Before | After, of 405 checks |
 |---|---|---|
-| Load balancers | 299 | 378 (95%) |
-| Kubernetes servers | 293 | 368 (93%) |
-| Backup server | 299 | 378 (95%) |
-| Directory servers | 297 and 299 | 375 and 377 (94 and 95%) |
+| Load balancers | 166 (41%) | 355 (88%) |
+| Backup server | 167 (41%) | 355 (88%) |
+| Directory servers | 165 and 167 (41%) | 353 and 355 (87 and 88%) |
+| Kubernetes servers | 161 (40%) | 349 (86%) |
 
-Later I installed all eight machines again [without internet](offline.md#a-delivery-from-start-to-finish) and hardened them
-straight for CIS Level 2. Between 197 and 201 checks passed on the fresh install, and exactly the numbers above afterwards.
-[The results](../tests/results/hardening.jsonl) name every rule that failed.
+In all of these scans, `dc1` failed two rules more than `dc2`. In the lab that was installed offline, they were the rules that look for files without
+a known owner or group. I haven't traced which files those are.
 
-These are scan results. They don't certify the machines as compliant.
+## How hardening is applied
 
-The fixes are applied to one machine at a time. Before each restart, the boot list must be valid and the rest of the platform
-healthy, and afterwards a user must be able to log in. I added these checks after
-[a fix blocked SSH to the first load balancer](lessons.md#a-security-fix-blocked-ssh-logins).
+`./lab harden` changes one machine at a time. Before a restart it validates `/etc/fstab` and the SSH configuration, and runs the health check of the
+whole lab. The same check has to pass after the restart, before the next machine is changed. I added this after
+[a rule had blocked SSH](lessons.md#a-security-fix-blocked-ssh-logins) to the first load balancer.
 
-### What is left alone, and why
+[hardening/exceptions.txt](../hardening/exceptions.txt) lists every rule that is skipped, with the reason:
 
-[hardening/exceptions.txt](../hardening/exceptions.txt) lists every skipped rule with its reason. They fall into five groups:
-
-| Group | Example |
+| Reason | Example |
 |---|---|
-| It would break Kubernetes | Turning off forwarding between network interfaces, which containers need |
-| It would lock Ansible out | Asking for a password with every `sudo` |
-| It would hurt availability | Switching a machine off when its audit log is full. All logs fill at the same pace, so all machines could stop together |
-| The two profiles disagree | Where the login message is kept, and whether ordinary users may read the files for scheduled jobs |
-| It needs something this setup doesn't have | Smart card readers, a central log server, FIPS mode chosen at install time |
+| It would break Kubernetes | Turning off IP forwarding, which Pod traffic needs |
+| It would lock out Ansible | Asking for a password with every `sudo` |
+| It would reduce availability | Halting a machine when its audit log is full. The logs grow at about the same rate, so several machines could halt together |
+| STIG and CIS disagree | Whether ordinary users may read the cron files. I follow CIS on that one |
+| It needs something that the lab lacks | Smart card readers, a central log server, or FIPS mode, which has to be chosen at installation |
 
-## Secrets
+## Credentials
 
-`./lab setup` creates every key and password on the operator's computer, in a folder outside the repository. Ansible hands
-each one to the place that needs it. None is in Git, not even encrypted.
+`./lab setup` creates the cluster token, the passwords, a certificate authority, the two backup keys and the certificates of the backup and
+directory servers. The Git key comes from `./lab gitkey`, or offline from `./lab provision`. They are all stored outside the repository, in the
+operator's state directory.
 
-Inside the cluster they become Kubernetes secrets, and K3s encrypts those before writing them to etcd. `./lab verify` checks
-that this is still switched on.
+Ansible copies them to the machines and the cluster that need them. That includes the authority's private key, which cert-manager uses inside the
+cluster to issue the certificates of Keycloak and PostgreSQL. K3s encrypts Kubernetes secrets before it writes them to etcd, and `./lab verify`
+checks that this is on.
 
-Each key opens as little as possible:
-
-| Key | What it can do |
+| Credential | Access |
 |---|---|
-| Argo CD's Git key | Read this one repository |
-| The database's backup key | Use the `database` folder on the backup server |
-| etcd's backup key | Use the `cluster` folder there |
-| Keycloak's directory account | Look people up |
+| Argo CD's Git key | Reads this repository |
+| PostgreSQL's backup key | Reads and writes the `database` bucket |
+| etcd's backup key | Reads and writes the `cluster` bucket |
+| Keycloak's directory account | An ordinary directory user, with no added rights. Keycloak uses it to look up staff |
 
-## Who can talk to whom
+## Network access
 
-Every machine runs a firewall and has SELinux enforcing, including for containers.
+Every machine runs firewalld and has SELinux set to enforcing. The table lists what the firewalls allow from other machines. "Anywhere" means any host
+that can reach the lab's network.
 
-| To | Port | Who may connect | Encrypted |
+| Destination | Port | Allowed from | What the service asks for |
 |---|---|---|---|
-| Load balancers | 443 (web) | Anyone | Yes |
-| Load balancers | 80 (web) | Anyone, but no site is served there | No |
-| Load balancers | 6443 (Kubernetes) | Anyone with a valid key | Yes |
-| Load balancers | 636 (directory) | Only the Kubernetes servers | Yes, up to the directory server itself |
-| Directory servers | 636 | Only the load balancers | Yes |
-| Backup server | 8333 (S3) | Only the Kubernetes servers | Yes |
-| Kubernetes servers | 6443, etcd and the rest of K3s | Each other and the load balancers | Yes, except traffic between containers |
-| Every machine | 22 (SSH) | Anyone with the right key | Yes |
+| Load balancers | 443, HTTPS | Anywhere | Nothing for Keycloak's public pages, and a password or token for the rest |
+| Load balancers | 80, HTTP | Anywhere | Nothing. Traefik answers 404, and HAProxy uses that as its health check |
+| Load balancers | 6443, Kubernetes API | Anywhere | A client certificate or token |
+| Load balancers | 636, directory over TLS | Kubernetes servers | Directory credentials |
+| Load balancers | VRRP | The other load balancer | Nothing |
+| Directory servers | 636, directory over TLS | Load balancers | Directory credentials |
+| Directory servers | All | The other directory server | Kerberos for replication, which uses changing ports |
+| Backup server | 8333, S3 over TLS | Kubernetes servers | A backup key |
+| Kubernetes servers | 6443, etcd and the other ports that K3s uses between servers | Each other and the load balancers | Depends on the service. Traffic between Pods isn't encrypted |
+| Kubernetes servers | 80 and 443 | Anywhere | The same as on the load balancers. K3s publishes these ports ahead of firewalld's rules |
+| Every machine | 22, SSH | Anywhere | The lab's SSH key |
 
-HAProxy never opens an encrypted connection. It has no certificate and no key, so someone who takes over a load balancer
-still can't read passwords. Keycloak checks the certificates of the database and the directory itself.
+Offline, the load balancers also serve the time on port 123, and Git over SSH with Argo CD's own key.
+
+HAProxy passes TLS connections through and holds no private key for the login site. As long as clients check the certificate, a compromised load
+balancer can cut or redirect connections but not read them. Keycloak checks the certificates of PostgreSQL and the directory.
 
 ## Remaining risks
 
-- The packages come from the DVD and the machines aren't registered, so fixes arrive only with a newer DVD.
-- Argo CD ships with an old HAProxy, version 3.0.8, which has critical holes that are already fixed upstream. It can only be
-  reached from inside the cluster.
-- Backups are encrypted on their way, but not on disk. The database's key can also delete old copies, because that is how
-  they are cleaned up. Whoever steals it could delete all of them.
-- One operator's computer holds every secret. A team would want a vault, and a second person who can reach it.
-- There is no central logging. Each machine keeps its own audit log.
-- Traefik talks to Keycloak over plain HTTP. That traffic normally stays on one server, but crosses the network if the
-  Keycloak next to it is down. Kubernetes doesn't encrypt traffic between containers by itself.
-- The load balancers can be bypassed. Ports 80 and 443 also answer on each server directly, because Kubernetes publishes them
-  past the firewall's list. HTTPS still protects the content.
+- **Updates.** Packages come from the DVD and the machines aren't registered with Red Hat, so security fixes arrive only with a newer DVD.
+- **Backups on disk.** They are encrypted in transit but not at rest. PostgreSQL's key can also delete its backups, because that is how old
+  ones are removed.
+- **Secrets on one Mac.** The state directory isn't backed up. The running lab has copies of what it uses, but rebuilding it or restoring etcd takes
+  the originals, such as the K3s token and the backup keys.
+- **Plain HTTP inside the cluster.** Traefik talks to Keycloak without TLS. The traffic normally stays on one server, but crosses
+  the network if that server's Keycloak is down.
+- **No central logging.** Each machine keeps only its own audit log.
+- **Directory passwords never expire.** I turned expiry off so that the lab's logins don't stop after 42 days.
+- **An old HAProxy inside Argo CD.** Its manifest pins version 3.0.8, which isn't the one on the load balancers. Only Pods in the cluster can
+  reach it.

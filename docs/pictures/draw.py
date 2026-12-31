@@ -170,10 +170,10 @@ class Picture:
 RUNS = [  # log name, what was killed, which client saw it first (some kills never reach the login client)
     ("dc1-20261219T211611", "A directory server", "directory"),
     ("lb2-20261219T211731", "The active load balancer", "directory"),
-    ("lb1-20261219T211847", "Only its HAProxy program", "directory"),
-    ("cp2-20261219T211954", "A server with no special job", "api"),
-    ("cp1-20261219T212227", "The main database's server", "directory"),
-    ("cp3-20261219T212507", "The database's new server", "directory"),
+    ("lb1-20261219T211847", "HAProxy only", "directory"),
+    ("cp2-20261219T211954", "A PostgreSQL replica", "api"),
+    ("cp1-20261219T212227", "The PostgreSQL primary", "directory"),
+    ("cp3-20261219T212507", "The new primary", "directory"),
 ]
 
 
@@ -224,14 +224,14 @@ def logins():
     def x(second):
         return left + (second - start) * scale
 
-    p.say(28, 46, "Who could still log in?", 26, 600)
+    p.say(28, 46, "Staff logins during each failure", 26, 600)
     p.say(28, 74, "Each mark is one login attempt by a member of staff, read from the test logs.", 16, fill=SOFT)
     p.box(x(start) - 10, top - 10, 69 * scale + 20, step * len(runs) + 12, WHITE, INK, r=6)
     for second in range(0, 66, 5):
         p.line([(x(second), top - 9), (x(second), bottom + 1)], LINE if second % 10 == 0 else PALE, 1.2)
     for second in range(10, 61, 10):
         p.say(x(second), bottom + 26, f"{second} s", 15, fill=SOFT, anchor="middle")
-    p.say(932, top - 20, "Longest wait", 15, fill=SOFT, anchor="end")
+    p.say(932, top - 20, "Longest gap", 15, fill=SOFT, anchor="end")
     for number, (run, gap) in enumerate(zip(runs, gaps)):
         y = top + step * number
         if number:
@@ -274,14 +274,14 @@ def small_ones():
 def machines():
     p = Picture(
         "machines", 786, "The eight machines and what runs on each",
-        "Two load balancers share one address. Behind them, three servers each run Traefik, Keycloak, PostgreSQL and etcd."
+        "Two load balancers share a virtual IP. Behind them, three servers each run Traefik, Keycloak, PostgreSQL and etcd."
         " Below, outside the cluster: two directory servers and a backup server.",
     )  # fmt: skip
     p.cable([(480, 66), (480, 86), (300, 86), (300, 112)])
     p.cable([(490, 86), (660, 86), (660, 112)], SOFT, dash="7 6", width=2.5)
     p.box(292, 22, 376, 46, INK, r=10)
     p.icon(310, 33, "window", 24, WHITE)
-    p.say(346, 51, "Everyone connects to 192.168.104.250", 17.5, 600, WHITE)
+    p.say(346, 51, "Clients connect to 192.168.104.250", 17.5, 600, WHITE)
 
     p.cable([(300, 212), (300, 244), (180, 244), (180, 274)])
     p.cable([(300, 212), (300, 244), (780, 244), (780, 274)])
@@ -289,9 +289,9 @@ def machines():
     p.cable([(152, 168), (20, 168), (20, 568), (180, 568), (180, 606)])
     p.cable([(170, 568), (480, 568), (480, 606)])
     p.module(150, 116, 300, 100, "lb1")
-    p.program(164, 162, 272, "split", "HAProxy", "Has the address")
+    p.program(164, 162, 272, "split", "HAProxy", "Holds the virtual IP")
     p.module(510, 116, 300, 100, "lb2")
-    p.program(524, 162, 272, "split", "HAProxy", "Takes it if lb1 dies", False)
+    p.program(524, 162, 272, "split", "HAProxy", "Standby", False)
 
     rows = [
         ("sign", "Traefik", ("", "", ""), (1, 1, 1)),
@@ -309,23 +309,23 @@ def machines():
             p.cable([(x, y), (x + 48, y)], BLUE, False, start=True)
             p.add(f'<circle cx="{x + 48}" cy="{y}" r="6" fill="{FACE}" stroke="{BLUE}" stroke-width="3"/>')
 
-    p.say(204, 556, "Staff passwords are checked through lb1 too", 15, fill=SOFT)
+    p.say(204, 556, "Staff passwords are checked through lb1", 15, fill=SOFT)
     p.module(40, 610, 280, 100, "dc1")
     p.program(54, 656, 252, "person", "Samba", "Staff accounts")
     p.module(340, 610, 280, 100, "dc2")
     p.program(354, 656, 252, "person", "Samba", "Staff accounts")
     p.cable([(780, 531), (780, 606)], YELLOW, width=6)
-    p.say(800, 574, "Backup copies", 15, fill=SOFT)
+    p.say(800, 574, "Backups", 15, fill=SOFT)
     p.module(640, 610, 280, 100, "backup")
-    p.program(654, 656, 252, "box", "SeaweedFS", "Backups")
+    p.program(654, 656, 252, "box", "SeaweedFS", "S3 storage")
 
     p.box(40, 742, 22, 22, BLUE, r=5)
-    p.say(70, 759, "Doing the work now", 15.5, fill=SOFT)
-    p.box(226, 742, 22, 22, PALE, BLUE, 5, 1.5)
-    p.say(256, 759, "Has a full copy, or waits to take over", 15.5, fill=SOFT)
-    p.cable([(538, 753), (578, 753)], BLUE, False, start=True)
-    p.add(f'<circle cx="578" cy="753" r="6" fill="{FACE}" stroke="{BLUE}" stroke-width="3"/>')
-    p.say(594, 759, "Copies every change. Roles can move.", 15.5, fill=SOFT)
+    p.say(70, 759, "Active", 15.5, fill=SOFT)
+    p.box(142, 742, 22, 22, PALE, BLUE, 5, 1.5)
+    p.say(172, 759, "Replica, follower or standby", 15.5, fill=SOFT)
+    p.cable([(398, 753), (438, 753)], BLUE, False, start=True)
+    p.add(f'<circle cx="438" cy="753" r="6" fill="{FACE}" stroke="{BLUE}" stroke-width="3"/>')
+    p.say(454, 759, "Replication. The roles can move to another machine.", 15.5, fill=SOFT)
     p.save()
 
 
@@ -334,28 +334,28 @@ def machines():
 
 def login_path():
     lanes = [
-        ("window", "Browser"), ("split", "Load balancer"), ("sign", "Traefik"), ("key", "Keycloak"),
+        ("window", "Client"), ("split", "Load balancer"), ("sign", "Traefik"), ("key", "Keycloak"),
         ("person", "Directory server"), ("database", "PostgreSQL primary"), ("database", "PostgreSQL replica"),
     ]  # fmt: skip
     xs = [122 + 127 * number for number in range(len(lanes))]
     steps = [  # the numbers match the list on the page. Then: from, to, text, is an answer
         (1, 0, 1, "Name, password", False),
-        (2, 1, 2, "Still encrypted", False),
-        (3, 2, 3, "On this server", False),
-        (4, 3, 4, "Right password?", False),
-        (4, 4, 3, "Yes, and groups", True),
-        (5, 3, 5, "Save this login", False),
-        (5, 5, 6, "Copy this", False),
-        (5, 6, 5, "Saved", True),
-        (5, 5, 3, "Saved on two servers", True),
-        (6, 3, 0, "You are logged in", True),
+        (2, 1, 2, "TLS, not opened", False),
+        (3, 2, 3, "Same server", False),
+        (4, 3, 4, "Check password", False),
+        (4, 4, 3, "Valid, groups", True),
+        (5, 3, 5, "Write session", False),
+        (5, 5, 6, "Replicate", False),
+        (5, 6, 5, "Stored", True),
+        (5, 5, 3, "Committed", True),
+        (6, 3, 0, "Login succeeded", True),
     ]
     top, gap = 164, 47
     height = top + gap * len(steps) + 8
     p = Picture(
         "login-path", height, "What happens during one staff login",
-        "The browser asks the load balancer, which passes it to Traefik and Keycloak on one server. Keycloak asks a directory"
-        " server about the password, saves the login in the PostgreSQL primary, which waits for a replica, and answers.",
+        "The client connects to the load balancer, which forwards it to Traefik and Keycloak on one server. Keycloak checks the"
+        " password with a directory server and writes the session to the PostgreSQL primary, which waits for a replica.",
     )  # fmt: skip
     groups = {}
     for number, step in enumerate(steps):
@@ -384,27 +384,35 @@ def login_path():
 
 
 def takeover():
+    """Run 79, to scale. The times come from the logs quoted in tests/measurements.md."""
+    left, scale = 30, 15
     p = Picture(
-        "takeover", 300, "What happens, in order, when the server hosting the PostgreSQL primary dies",
-        "The primary stops responding. Kubernetes waits for a response. The replica waits until the old lock has run out."
-        " Then the replica takes charge, and Keycloak reconnects. The second and third steps are waiting.",
+        "takeover", 262, "Where a 60-second outage went",
+        "A time line of run 79. Until 19 seconds, a new Kubernetes controller manager waits to become leader. At 30 seconds the"
+        " node is marked NotReady. At 33 seconds the failover starts, and the replica waits for the old lease until 49 seconds."
+        " It is promoted at 50 seconds, the other replica follows at 55, and the first login succeeds at 60.",
     )  # fmt: skip
-    p.say(30, 46, "How a replica takes over", 24, 600)
-    for number, (icon, name, notes, fill, ink) in enumerate((
-        ("server", "It stops", ["The primary", "stops answering."], RED, WHITE),
-        ("loop", "Is it dead?", ["Kubernetes waits", "for it to answer."], "url(#stripes)", "#11111B"),
-        ("key", "Is it alone?", ["The replica waits", "for the old lock."], "url(#stripes)", "#11111B"),
-        ("database", "It takes over", ["The replica is", "now the primary."], BLUE, WHITE),
-        ("person", "Logins work", ["Keycloak", "reconnects."], BLUE, WHITE),
-    )):  # fmt: skip
-        x = 30 + number * 184
-        if number:
-            p.cable([(x - 22, 112), (x - 2, 112)], width=3)
-        p.box(x, 74, 160, 196, FACE, LINE, 10, 1.5)
-        p.box(x, 74, 160, 76, fill, None, 10)
-        p.icon(x + 64, 96, icon, 32, ink)
-        p.say(x + 16, 186, name, 18, 600)
-        p.say(x + 16, 214, notes, 15.5, fill=SOFT)
+    p.say(left, 46, "Where a 60-second outage went (run 79)", 24, 600)
+    for begin, end, fill, text in (
+        (0, 19, "url(#stripes)", ["Waiting for a new", "controller manager"]),
+        (19, 30, "url(#stripes)", ["Waiting for the", "node’s heartbeat"]),
+        (33, 49, "url(#stripes)", ["The replica waits for", "the old primary’s lease"]),
+        (30, 33, BLUE, None),
+        (49, 55, BLUE, None),
+        (55, 60, BLUE, None),
+    ):
+        p.box(left + begin * scale, 122, (end - begin) * scale - 2, 56, fill, None, 4)
+        if text:
+            p.say(left + begin * scale + 2, 86, text, 15.5)
+    for second, text, anchor in (
+        (0, ["Power", "cut"], "start"), (19, ["New", "leader"], "middle"), (30, ["Node", "NotReady"], "end"), (33, ["Failover", "starts"], "start"),
+        (49, ["Lease", "acquired"], "end"), (55, ["Replica", "follows"], "end"), (60, ["First", "login"], "end"),
+    ):  # fmt: skip
+        x = left + second * scale - 1
+        p.line([(x, 118), (x, 190)], INK, 2)
+        shift = {"start": -1, "middle": 0, "end": 1}[anchor]
+        p.say(x + shift, 210, f"{second} s", 16, 600, anchor=anchor)
+        p.say(x + shift, 230, text, 14.5, fill=SOFT, anchor=anchor)
     p.save()
 
 
@@ -414,13 +422,13 @@ def takeover():
 def changes():
     p = Picture(
         "changes", 452, "Two ways in: Ansible for the machines, Git for the cluster",
-        "On the laptop, ./lab provision runs Ansible, which sets up the machines over SSH. A push to GitHub is picked up by"
-        " Argo CD, which installs it in the cluster and undoes changes made by hand.",
+        "On the operator's Mac, ./lab provision runs Ansible, which configures the machines over SSH. A push to GitHub is picked up by"
+        " Argo CD, which deploys it and reverts manual changes.",
     )  # fmt: skip
-    p.module(30, 30, 224, 350, "Your computer", None)
+    p.module(30, 30, 224, 350, "Operator\u2019s Mac", None)
     for y, icon, name, notes in (
         (82, "terminal", "ansible/", ["The machines, K3s,", "keys and passwords"]),
-        (230, "branch", "gitops/", ["Everything that runs", "inside Kubernetes"]),
+        (230, "branch", "gitops/", ["Applications, and", "Argo CD itself"]),
     ):
         p.box(46, y, 192, 122, PALE, BLUE, 8, 1.5)
         p.icon(60, y + 15, icon, 26, BLUE)
@@ -443,7 +451,7 @@ def changes():
 
     p.cable([(240, 135), (618, 135)])
     p.say(426, 118, "./lab provision", 19, 600, anchor="middle")
-    p.say(426, 164, "Over SSH, the same way every time", 15.5, fill=SOFT, anchor="middle")
+    p.say(426, 164, "Ansible, over SSH", 15.5, fill=SOFT, anchor="middle")
     p.box(340, 250, 160, 103, EDGE, r=12)
     p.box(340, 246, 160, 102, FACE, INK, r=12)
     p.icon(407, 259, "branch", 27)
@@ -453,7 +461,7 @@ def changes():
     p.say(290, 285, "git push", 16, 600, anchor="middle")
     p.cable([(634, 299), (504, 299)], BLUE)
     p.say(562, 285, "Reads", 16, 600, anchor="middle")
-    p.say(30, 424, "Change something in the cluster by hand, and Argo CD puts it back the way Git says.", 16)
+    p.say(30, 424, "If someone changes a managed object by hand, Argo CD changes it back.", 16)
     p.save()
 
 
@@ -462,17 +470,17 @@ def changes():
 
 def backups():
     p = Picture(
-        "Backups", 436, "What is copied to the backup server, and how it comes back",
-        "PostgreSQL sends every change within a minute and a full copy each night. etcd sends a copy each hour. Restoring the"
-        " database starts from the last full copy and repeats every change since.",
+        "backups", 436, "What is copied to the backup server, and how it comes back",
+        "PostgreSQL sends its write-ahead log continuously and a full backup each night. etcd sends a snapshot each hour. A database"
+        " restore starts from the last full backup and replays the log.",
     )  # fmt: skip
     p.module(30, 30, 250, 366, "The cluster")
     p.module(680, 30, 250, 366, "backup", color=TEAL)
     for y, icon, name, notes, folder, kept, there, often, back in (
         (80, "database", "PostgreSQL", ["Users, sessions,", "settings"], "database/", "Kept for 7 days",
-         "Every change, within a minute", "A full copy at 02:00 UTC", "the full copy, then every change"),
-        (238, "trio", "etcd", ["All that Kubernetes", "knows"], "cluster/", "Has its own key",
-         "A full copy", "Every hour", "the newest copy"),
+         "Write-ahead log, continuously", "Full backup at 02:00 UTC", "full backup, then the log"),
+        (238, "trio", "etcd", ["Kubernetes objects"], "cluster/", "Kept for 24 hours",
+         "Snapshot", "Every hour", "newest snapshot"),
     ):  # fmt: skip
         p.box(46, y, 218, 140, BLUE, r=8)
         p.icon(62, y + 16, icon, 26, WHITE)
@@ -486,7 +494,7 @@ def backups():
         p.say(472, y + 22, there, 16, 600, anchor="middle")
         p.say(472, y + 58, often, 15.5, fill=SOFT, anchor="middle")
         p.cable([(696, y + 114), (268, y + 114)], BLUE, dash="9 6")
-        p.say(472, y + 102, f"All lost? Use {back}", 16, 600, anchor="middle")
+        p.say(472, y + 102, f"Restore: {back}", 16, 600, anchor="middle")
     p.save()
 
 
@@ -496,16 +504,16 @@ def backups():
 def offline():
     p = Picture(
         "offline", 432, "How everything gets to machines without internet",
-        "With internet, ./lab bundle packs pinned images, programs and the Git repository into one signed file. It is carried"
-        " across by hand. Without internet, ./lab provision checks the signature and installs from the file and the DVD.",
+        "On the connected side, ./lab bundle packs pinned images, programs and the Git repository into one signed bundle. On the"
+        " offline side, ./lab provision verifies its signature and age, then installs from the bundle and the DVD.",
     )  # fmt: skip
     p.add(f'<path d="M520 0h424a16 16 0 0 1 16 16v400a16 16 0 0 1-16 16H520z" fill="{INK}"/>')
-    p.say(30, 46, "Where there is internet", 20, 600)
-    p.say(930, 46, "Where there is none", 20, 600, WHITE, "end")
+    p.say(30, 46, "Connected side", 20, 600)
+    p.say(930, 46, "Offline side", 20, 600, WHITE, "end")
     for number, (icon, name, note) in enumerate(
         (
-            ("box", "20 images", "Each pinned to one version"),
-            ("server", "K3s and SeaweedFS", "Checked by checksum"),
+            ("box", "20 public images", "And one built here"),
+            ("server", "K3s and SeaweedFS", "And nine manifests"),
             ("branch", "This repository", "One commit, with history"),
         )
     ):
@@ -520,14 +528,14 @@ def offline():
     p.box(342, 150, 124, 126, INK, r=12)
     p.box(342, 146, 124, 124, YELLOW, INK, 12)
     p.icon(389, 160, "box", 30, "#11111B")
-    p.say(404, 216, "One file", 18.5, 600, fill="#11111B", anchor="middle")
-    p.say(404, 240, "1.6 GB, signed", 15, fill="#11111B", anchor="middle")
-    p.say(404, 306, ["Carried across", "by hand"], 15.5, 600, anchor="middle")
+    p.say(404, 216, "Bundle", 18.5, 600, fill="#11111B", anchor="middle")
+    p.say(404, 240, ".tar and .sig", 15, fill="#11111B", anchor="middle")
+    p.say(404, 306, ["Moved across", "by hand"], 15.5, 600, anchor="middle")
     for number, (name, note) in enumerate(
         (
-            ("Every server", "Keeps all the images"),
+            ("Kubernetes servers", "Hold their own images"),
             ("Both load balancers", "Serve Git and the time"),
-            ("Every machine", "Refuses outside traffic"),
+            ("Every machine", "Rejects internet traffic"),
         )
     ):
         y = 76 + number * 96
@@ -537,29 +545,15 @@ def offline():
         p.say(748, y + 55, note, 15, fill=SOFT)
     p.box(570, 146, 118, 128, FACE, r=12)
     p.icon(614, 158, "shield", 30, BLUE)
-    p.say(629, 212, ["Signature", "correct?"], 16.5, 600, anchor="middle")
-    p.say(629, 258, "If not, stop", 15, 600, RED, "middle")
-    p.say(30, 396, "RHEL's own packages never go into the file.", 15.5)
-    p.say(930, 396, "They come from this side's own copy of the DVD.", 15.5, fill=WHITE, anchor="end")
+    p.say(629, 212, ["Signature", "and age"], 16.5, 600, anchor="middle")
+    p.say(629, 258, "Wrong: stop", 15, 600, RED, "middle")
+    p.say(30, 396, "RHEL\u2019s packages are not in the bundle.", 15.5)
+    p.say(930, 396, "They come from the DVD.", 15.5, fill=WHITE, anchor="end")
     p.save()
-
-
-
-def button():
-    """The button at the top of the README. It looks like the blocks in the website's top bar."""
-    font = base64.b64encode((FONTS / "atkinson-semibold.woff2").read_bytes()).decode()
-    text = "Open the live website"
-    (HERE / "open-website.svg").write_text(
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 76" width="380" height="76" role="img" aria-label="{text}">\n'
-        f"<style>@font-face{{font-family:Atkinson;font-weight:600;src:url(data:font/woff2;base64,{font})}}</style>\n"
-        f'<rect x="4" y="10" width="372" height="62" rx="9" fill="{INK}"/>\n<rect x="4" y="3" width="372" height="62" rx="9" fill="{BLUE}"/>\n'
-        f'<text x="42" y="43" font-family="Atkinson, \'Helvetica Neue\', Arial, sans-serif" font-size="25" font-weight="600" fill="{WHITE}">{text}</text>\n'
-        f'<path d="M316 34h24m-10-10 10 10-10 10" fill="none" stroke="{WHITE}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>\n</svg>\n'
-    )
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         read_attempts(pathlib.Path(sys.argv[1]))
-    for draw in (logins, small_ones, machines, login_path, takeover, changes, backups, offline, button):
+    for draw in (logins, small_ones, machines, login_path, takeover, changes, backups, offline):
         draw()

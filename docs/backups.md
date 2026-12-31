@@ -1,60 +1,72 @@
 # Backups
 
-Three copies protect against a dead machine but not against a mistake, because all three copy it at once. A separate backup
-server keeps earlier versions.
+PostgreSQL and etcd are backed up to an S3 server outside the cluster. I destroyed all three copies of each and restored them. That took 51 to 142
+seconds, and the last 10 to 27 seconds of writes to PostgreSQL were lost.
 
 ![What is copied to the backup server, and how it comes back](pictures/backups.svg)
 
-| What | How often | Kept for |
+| Backup | Schedule | Kept |
 |---|---|---|
-| Every change to the database | As it happens, and at least once a minute | 7 days |
-| A full copy of the database | Every night at 02:00 UTC, read from a replica | 7 days |
-| etcd | Every hour | 24 hours |
+| PostgreSQL write-ahead log (WAL) | A segment is closed when it is full, or after a minute if it has changes, and then uploaded | 7 days |
+| PostgreSQL full backup | 02:00 UTC every night, from a replica if one is available | 7 days |
+| etcd snapshot | Every hour on each server | The newest 72 on the S3 server, about 24 hours |
 
-The copies go to S3 storage (SeaweedFS) on a machine that is not part of the cluster.
+SeaweedFS provides the S3 storage on the `backup` machine.
 
-The machines themselves have no backup, because Ansible can build them again. Most of etcd could also be rebuilt from Git and
-Ansible.
+**Not backed up:**
 
-## Destroying it on purpose
+- The staff directory. Its two servers replicate to each other, but there is no older copy to go back to.
+- The secrets on the operator's Mac. Restoring an etcd snapshot, for example, takes the original K3s token.
 
-`./lab disaster` deletes every copy of something at the same moment, restores it, and checks that everything is redundant again
-and a user can log in.
+## Restore tests
 
-| What was destroyed | Did it come back? | What was lost |
+| Destroyed | Restored after | Lost |
 |---|---|---|
-| All three copies of the login database | Yes, every time | The newest changes, which had not been sent yet |
-| etcd on all three servers | Yes, every time | Nothing, as a copy was made just before. Otherwise up to an hour of changes |
+| PostgreSQL, minutes after a full backup (runs [2 to 4](../tests/results/restore.jsonl#L2-L4)) | 67 to 74&nbsp;s | The last 10 to 27&nbsp;s of writes |
+| PostgreSQL, about five hours after a full backup (run [11](../tests/results/restore.jsonl#L11)) | 142&nbsp;s | The last 21&nbsp;s of writes |
+| etcd, just after a snapshot (runs [8 to 10](../tests/results/restore.jsonl#L8-L10) and [12](../tests/results/restore.jsonl#L12)) | 51 to 74&nbsp;s | The marker object came back in 4 of 4 runs |
 
-A restore starts from the last full copy and then repeats every change made since. The older that copy is, the longer it
-takes. Full copies are made once a day, so a disaster just before the next one is the slowest case. The longest gap tested so
-far is five hours.
+`./lab disaster database` keeps inserting rows, kills PostgreSQL on all three servers and deletes its data. The clock starts then. It stops when the
+restored database has three instances and a new full backup, and a login has succeeded. The loss is the time between the last confirmed row and the
+newest one that came back.
 
-The times are in [tests/measurements.md](../tests/measurements.md). The database here is small, so a larger one would take
-longer.
+`./lab disaster cluster` creates a marker object, takes a snapshot and deletes the etcd data on all three servers. The clock stops when all three
+are voting members again and a login has succeeded.
+
+By my notes, 77 of the 142 seconds went into downloading 287 WAL files. I haven't tested a restore just before the next nightly
+backup, or with a larger database. Either could take longer.
+
+A real loss can also be bigger than in these tests. For PostgreSQL it is whatever hasn't been uploaded. For etcd it is everything since the
+last good snapshot, although Argo CD and Ansible can recreate most of those objects.
+
+[Four more restore runs](../tests/measurements.md#restoring-from-the-backup-machine) aren't in the table. In one the Mac went to sleep, and three
+stopped the clock too early.
 
 ## How the database comes back
 
-`./lab restore database` runs [one Ansible playbook](../ansible/playbooks/restore_database.yml):
+`./lab restore database` replaces the running database with the newest backup, without asking first. It runs
+[restore_database.yml](../ansible/playbooks/restore_database.yml):
 
-1. It finds the newest full copy on the backup server, and stops if there is none.
-2. It pauses Argo CD for the login service. Otherwise Argo CD would see a missing database and create an empty one.
-3. It removes what is left of the old database and its disks.
-4. It creates a new database from the full copy, followed by every change that was sent after it.
-5. It waits until all three copies are running again.
-6. It makes a new full backup straight away, and lets Argo CD look after the service again.
+1. Find the newest full backup, and stop if there is none.
+2. Pause Argo CD's automatic syncing of Keycloak and its database.
+3. Delete what is left of the old database and its volumes.
+4. Create a new database from the full backup and replay the archived WAL.
+5. Wait until the primary and both replicas are running.
+6. Take a new full backup, then let Argo CD sync again.
 
-The restored database writes its own backups to a new folder, so it can never overwrite the ones it came from.
-
-If a restore stops halfway, Argo CD stays paused. Finish the restore before switching it back on.
+The restored database archives to a new folder, so it can't overwrite the backups that it came from. If the playbook fails partway, Argo CD
+stays paused until it is run again successfully.
 
 ## How etcd comes back
 
-`./lab restore cluster` runs [a second playbook](../ansible/playbooks/restore_cluster.yml). It stops Kubernetes on all three
-servers and rebuilds the first from the newest copy. The other two then join with empty disks and copy from it. Containers
-that are already running carry on for a while without it.
+`./lab restore cluster` runs [restore_cluster.yml](../ansible/playbooks/restore_cluster.yml). It stops K3s on all three servers and resets the
+first one to the newest snapshot. Then it deletes K3s's database directory on the other two, `/var/lib/rancher/k3s/server/db`, and they rejoin
+one at a time. PostgreSQL's data is stored elsewhere and isn't touched.
 
-## If the backup server dies
+## If the backup server fails
 
-There is one backup server. If it dies, the service carries on and nothing is lost, but there is no way back from a disaster
-until it has been rebuilt. In production, keep a second copy somewhere else.
+Logins aren't affected while it is [switched off](failures.md#backup-off). PostgreSQL keeps its WAL on its own volume until it can be uploaded. That
+volume has 5 GiB, and PostgreSQL stops if it fills up. I haven't tested an outage that long.
+
+There is only one backup server. If its disk is lost, PostgreSQL can't be restored until a new full backup has been made. K3s also keeps the newest
+etcd snapshots on each server, but the restore playbook doesn't use those.

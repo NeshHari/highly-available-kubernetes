@@ -1,61 +1,67 @@
-# Words used here
+# Glossary
 
-**Ansible.** Sets up machines over SSH from a description of how they should end up. Running it twice does no harm.
+**Ansible.** Configures machines over SSH from playbooks that describe the desired state. Here it sets up the operating systems, K3s and
+Argo CD.
 
-**Argo CD.** Runs inside Kubernetes, compares the cluster with a Git repository, and fixes any difference.
+**Argo CD.** A controller that compares Kubernetes objects with a Git repository and corrects differences. It deploys everything under
+`gitops`.
 
-**cert-manager.** Issues certificates inside the cluster and renews them in time.
+**cert-manager.** Issues and renews certificates inside Kubernetes. Here it provides the certificates of the login site and PostgreSQL.
 
-**CIS Level 2.** The stricter of two security checklists for RHEL from the Center for Internet Security, a non-profit.
-RHEL's scanner can check a machine against it.
+**CIS Level 2.** The stricter of the two levels in the Center for Internet Security's benchmark for RHEL.
 
-**CloudNativePG.** The operator that looks after PostgreSQL: it creates the copies and replaces the main one when it dies.
+**CloudNativePG.** An operator that runs PostgreSQL on Kubernetes, including replication, failover and backups.
 
-**etcd.** The small database in which Kubernetes keeps its state. It needs more than half of its copies to agree
-before it changes anything, so three copies survive the loss of one.
+**etcd.** A distributed key-value store that holds the state of a Kubernetes cluster.
 
-**Failover.** Moving a job from a dead machine to a working one.
+**Failover.** Moving a service from a failed instance to a healthy one.
 
-**Fencing.** Cutting the power of a server that can't be reached, so that it certainly does nothing more.
+**Fencing.** Forcing an unreachable server off, or cutting it off from its storage, before another one takes over. This lab has none.
 
-**GitOps.** Git says what should be running, and a program makes it so. Nobody changes the cluster by hand.
+**GitOps.** Keeping the desired state of a system in Git, with a controller such as Argo CD applying it.
 
-**Hardening.** Switching off what isn't needed and tightening what is.
+**HAProxy.** A load balancer. Here it forwards TCP connections to healthy servers without decrypting them.
 
-**HAProxy.** A load balancer. It receives connections and passes each one to a healthy server.
+**K3s.** A Kubernetes distribution packaged as a single binary. It includes etcd.
 
-**High availability.** Enough copies of everything that losing one machine doesn't stop the service.
+**Keepalived.** Moves a virtual IP between machines using VRRP.
 
-**K3s.** A complete Kubernetes in a single program.
+**Keycloak.** An identity provider. It handles logins and sessions for other applications.
 
-**Keepalived.** Lets two machines share one IP address, so that one takes over when the other goes silent.
+**LDAPS.** The directory protocol LDAP over TLS. Keycloak uses it to check staff passwords.
 
-**Keycloak.** A login service. Applications send people there instead of checking passwords themselves.
+**Leader.** The member of a group that coordinates it, chosen by election. etcd and the Kubernetes controller manager each have one.
 
-**Kubernetes.** Runs containers on a group of machines, and starts them elsewhere when one is lost.
+**Lease.** A claim with a time limit, which its holder has to keep renewing. The PostgreSQL primary holds one, stored as a Kubernetes object.
 
-**Leader.** The one copy that makes decisions at the moment. The others follow, and choose a new one when it disappears.
+**OpenSCAP.** Scans a machine against a security profile and reports which rules pass.
 
-**Lease, or lock.** A claim that expires. Whoever holds it has to renew it every few seconds. If they die, everyone knows when
-it runs out.
+**Operator.** A Kubernetes controller for one particular application. CloudNativePG is an operator for PostgreSQL.
 
-**Operator.** A program that runs inside Kubernetes and does the work of someone who knows the application well.
+**Pod.** One or more containers that Kubernetes runs together on the same server.
 
-**Pod.** One or more containers that Kubernetes runs together on one server.
+**Primary.** The PostgreSQL instance that accepts writes.
 
-**Replica.** A copy that follows the main one and can replace it.
+**Quorum.** The number of members that must agree before a group acts. etcd needs a majority, which is two of three here.
 
-**S3.** Amazon's way of storing files over the network. Many other programs, such as SeaweedFS, speak it too.
+**Replica.** A PostgreSQL instance that follows the primary and can be promoted to replace it.
 
-**Samba.** Free software that can act as a Windows Active Directory server.
+**S3.** Amazon's API for object storage. SeaweedFS provides the same API on the backup server.
 
-**SELinux.** The part of RHEL that limits what each program may touch, even if it runs as root.
+**Samba.** Implements Windows file sharing and Active Directory. Here it is the domain controller for staff accounts.
 
-**STIG.** A security checklist published by the US Department of Defense. RHEL comes with a scanner for it.
+**SELinux.** Mandatory access control in the Linux kernel. It restricts processes even if they run as root.
 
-**Traefik.** The web router inside the cluster. It holds the HTTPS certificate and finds the right application.
+**Split-brain.** Two servers acting as primary at the same time and accepting different writes.
 
-**Virtual IP.** An address that belongs to no single machine, so it can move. Here it is 192.168.104.250.
+**STIG.** A Security Technical Implementation Guide, published by the US Department of Defense.
 
-**WAL.** PostgreSQL's write-ahead log. Every change is written there first, which makes it possible to replay them on another
-machine.
+**Synchronous replication.** The primary confirms a write only after a replica has it.
+
+**Traefik.** The reverse proxy inside the cluster. It terminates TLS and routes requests to Keycloak.
+
+**Virtual IP.** An IP address that can move between machines. Here it is `192.168.104.250`.
+
+**VRRP.** The protocol with which the active load balancer announces to the standby that it is running.
+
+**WAL.** PostgreSQL's write-ahead log. Replaying it on top of a full backup restores the database to a later point.

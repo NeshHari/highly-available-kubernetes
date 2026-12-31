@@ -14,74 +14,90 @@ hide:
 
 <section class="step" data-view="all" markdown>
 
-A platform engineering project by [Nesh Hari](https://github.com/NeshHari){ rel="author" }
-{ .byline }
+# Highly available Keycloak on Kubernetes
 
-# Switch off a server. Can you still log in?
+I built a login service on eight RHEL 10 virtual machines on one Mac, and powered off each of them in turn.
 
-I built this Keycloak login service on eight RHEL 10 virtual machines with Kubernetes, Ansible and Bash, then switched off
-each one in turn.
+**Losing the server with the PostgreSQL primary interrupted logins for 44 to 64 seconds, or up to 66 for staff accounts. Losing any
+other machine interrupted them for at most 1.9 seconds, or 2.3 for staff.**
 
-**The final runs lost no confirmed login or write.** New logins paused when the PostgreSQL primary failed.
+These are the longest gaps between successful logins in 15 power cuts. After each of the last 40 test runs, every login that had
+succeeded was still valid. 27 of those runs included staff accounts.
+{ .second }
 
-[See the test results](#test-results){ .go .first } [Read the code](https://github.com/NeshHari/highly-available-kubernetes){ .go }
+[Test results](#test-results){ .go .first } [Code on GitHub](https://github.com/NeshHari/highly-available-kubernetes){ .go }
 { .ways }
 
-[See how it works](#two-machines-share-one-address){ .tour-link }
+By [Nesh Hari](https://github.com/NeshHari){ rel="author" }. Built with K3s, Ansible and Bash.
+{ .byline }
+
+[Switch one off in the model](#stage){ .tour-link }
+{ .down .with-model }
 
 </section>
 
+<div class="lead" markdown>
+
+Two load balancers, three Kubernetes servers, two directory servers and a backup server. Press a power button to switch one off.
+
+</div>
+
 <section class="step" data-view="front" markdown>
 
-## Two machines share one address
+## Two load balancers share one IP address
 
-Keepalived gives one load balancer the shared address. The other listens for its signal.
+All traffic goes to a virtual IP that Keepalived assigns to one load balancer. The active one announces itself to the standby every
+0.3 seconds.
 
-When you switch off the active machine, the signal stops and the second machine takes the address. Users see a brief interruption and keep the same login URL.
+After about three missed announcements, the standby takes the address. Clients keep using the same URL.
 
 </section>
 
 <section class="step" data-view="servers" markdown>
 
-## Three Kubernetes servers, four jobs each
+## A login passes through three services
 
-Traefik handles HTTPS. Keycloak checks who you are. PostgreSQL stores your session. The fourth layer, etcd, holds the cluster’s configuration.
+Traefik terminates TLS, Keycloak checks the password, and PostgreSQL stores the session. etcd isn't part of that path. It holds the
+state of the Kubernetes cluster.
 
-I put DNS and web routing on every server after [one failure took both offline](lessons.md#one-server-took-dns-and-the-web-with-it).
+I put CoreDNS and Traefik on every server after [one power cut had taken both offline](lessons.md#one-server-took-dns-and-the-web-with-it).
 
 </section>
 
 <section class="step" data-view="database" markdown>
 
-## Why logins pause
+## Replacing the primary takes about a minute
 
-Only the PostgreSQL primary accepts writes. It confirms a change once a second server has a copy.
+PostgreSQL has one primary, which confirms a write only after a replica has it too.
 
-If the primary goes quiet, it might still be running. A replica waits for the primary’s lock to expire before taking over. That pause keeps two servers from accepting conflicting writes.
+When its server loses power, Kubernetes first has to notice. A replica is then chosen, and waits until the old primary hasn't renewed its
+lease for 15 seconds.
 
-[What happened when I shortened the wait](lessons.md#a-healthy-database-shut-itself-down)
+[Timeline of a 60-second outage](failures.md#why-the-database-waits)
 
 </section>
 
 <section class="step" data-view="accounts" markdown>
 
-## Two directories check staff passwords
+## Staff passwords stay in a directory
 
-Staff accounts live on two Samba directory servers outside Kubernetes. Keycloak asks a directory to check the password and never stores it.
+Two Samba domain controllers hold the staff accounts. Keycloak checks each staff password against them over LDAPS and doesn't store
+it.
 
-When one directory stops, the load balancers send every check to the other.
+HAProxy checks both controllers twice a second and stops using one that doesn't answer.
 
 </section>
 
 <section class="step" data-view="backups" markdown>
 
-## When all three copies are gone
+## Restoring a deleted database
 
-Replicas copy mistakes too, so I sent backups and database changes to a separate machine. Then I destroyed all three PostgreSQL copies.
+Replicas repeat a deletion, so getting data back takes an older copy. PostgreSQL and etcd are backed up to a separate machine.
 
-After the restore, users could log in again. Changes that hadn’t reached the backup server were lost.
+I deleted all three PostgreSQL instances at once. The restore took 67 to 142 seconds, including a new full backup and a successful login.
+The last 10 to 27 seconds of writes hadn't reached the backup server and were lost.
 
-[See the restore steps](backups.md#how-the-database-comes-back)
+[How the restore works](backups.md#how-the-database-comes-back)
 
 </section>
 
@@ -93,72 +109,107 @@ After the restore, users could log in again. Changes that hadn’t reached the b
 <div class="band" markdown>
 <div class="head" markdown>
 
-## What users saw { #test-results }
+## Test results { #test-results }
 
-Test clients kept logging in and writing while I stopped one machine at a time. Afterwards I checked that every confirmed login
-and the newest confirmed write were still there. The final runs lost none, and [four earlier ones](../tests/measurements.md#about-the-numbers) are explained.
+24 runs on the finished, hardened system. Each figure is the longest gap between two successful requests in a run.
 
-[How the tests work](failures.md)
+Local logins use an account stored in Keycloak, and staff logins one from the directory.
+
+[Method and every run](failures.md)
 
 </div>
 <div class="body" markdown>
 
-<section class="run" data-stop="directory" markdown>
-
-### A directory server stops
-
-At most one slow staff login, while the other directory took over.
-
-<div class="tape" aria-hidden="true"><i style="flex-grow:14"></i><i class="slow" style="flex-grow:1"></i><i style="flex-grow:25"></i></div>
-
-</section>
-
-<section class="run" data-stop="server" markdown>
-
-### A server without the PostgreSQL primary stops
-
-Little change. The other two already had every service running.
-
-<div class="tape" aria-hidden="true"><i style="flex-grow:40"></i></div>
-
-</section>
-
-<section class="run" data-stop="balancer" markdown>
-
-### The active load balancer stops
-
-A short interruption while the shared address moved to the other one.
-
-<div class="tape" aria-hidden="true"><i style="flex-grow:14"></i><i class="no" style="flex-grow:2"></i><i style="flex-grow:24"></i></div>
-
-</section>
+<p class="key"><span><span class="tape" aria-hidden="true"><i></i></span> Staff logins succeed</span> <span><span class="tape" aria-hidden="true"><i class="no"></i></span> Longest gap</span> <span>Each strip is 80 seconds</span></p>
 
 <section class="run" data-stop="primary" markdown>
 
-### The server with the PostgreSQL primary stops
+### Server with the PostgreSQL primary powered off
 
-New logins paused until a replica could safely take over.
+<span>Local logins <b>44–64&nbsp;s</b></span> <span>Staff logins <b>44–66&nbsp;s</b></span> <span>Session refreshes <b>44–66&nbsp;s</b></span>
+[6 runs](failures.md#primary-off)
+{ .gaps }
 
-<div class="tape" aria-hidden="true"><i style="flex-grow:14"></i><i class="no" style="flex-grow:16"></i><i style="flex-grow:10"></i></div>
+<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:66"></i><i style="flex-grow:6"></i></div>
 
 </section>
 
 <section class="run" markdown>
 
-### The PostgreSQL primary is cut off from the network
+### The same server cut off from the network
 
-It kept running but confirmed nothing more, and stopped by itself before a replica took over. New logins paused, as above.
+<span>Local logins <b>39–64&nbsp;s</b></span> <span>Staff logins <b>39–64&nbsp;s</b></span> <span>Session refreshes <b>39–63&nbsp;s</b></span>
+[7 runs](failures.md#network-cut)
+{ .gaps }
 
-[How I checked for two primaries](failures.md#when-the-network-splits)
+The old primary confirmed no write while it was cut off, and all 6,938 writes that were confirmed in these runs were in the database at
+the end.
 
-<div class="tape" aria-hidden="true"><i style="flex-grow:14"></i><i class="no" style="flex-grow:16"></i><i style="flex-grow:10"></i></div>
+<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:64"></i><i style="flex-grow:8"></i></div>
 
 </section>
 
-<p class="key" aria-hidden="true"><span class="tape"><i></i></span> Logged in <span class="tape"><i class="slow"></i></span> Slow <span class="tape"><i class="no"></i></span> No login</p>
+<section class="run" data-stop="balancer" markdown>
 
-The strips are drawn to compare the failures and aren’t to scale. How long a pause lasts depends on the hardware.
-{ .note }
+### Active load balancer powered off
+
+<span>Local logins <b>1.0–1.9&nbsp;s</b></span> <span>Staff logins <b>1.2–2.3&nbsp;s</b></span> <span>Session refreshes <b>1.3–2.5&nbsp;s</b></span>
+[3 runs](failures.md#balancer-off)
+{ .gaps }
+
+<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:2.3"></i><i style="flex-grow:69.7"></i></div>
+
+</section>
+
+<section class="run" markdown>
+
+### HAProxy killed on the active load balancer
+
+<span>Local logins <b>1.2–1.3&nbsp;s</b></span> <span>Staff logins <b>1.6&nbsp;s</b></span> <span>Session refreshes <b>1.3–1.4&nbsp;s</b></span>
+[2 runs](failures.md#haproxy-killed)
+{ .gaps }
+
+<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:1.6"></i><i style="flex-grow:70.4"></i></div>
+
+</section>
+
+<section class="run" data-stop="server" markdown>
+
+### Server with a PostgreSQL replica powered off
+
+<span>Local logins <b>up to 0.6&nbsp;s</b></span> <span>Staff logins <b>up to 0.7&nbsp;s</b></span> <span>Session refreshes <b>0.7–2.3&nbsp;s</b></span>
+[2 runs](failures.md#replica-off)
+{ .gaps }
+
+<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:0.7"></i><i style="flex-grow:71.3"></i></div>
+
+</section>
+
+<section class="run" data-stop="directory" markdown>
+
+### One directory server powered off
+
+<span>Local logins <b>none</b></span> <span>Staff logins <b>1.2–2.3&nbsp;s</b></span> <span>Session refreshes <b>none</b></span>
+[3 runs](failures.md#directory-off)
+{ .gaps }
+
+<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:2.3"></i><i style="flex-grow:69.7"></i></div>
+
+</section>
+
+<section class="run" data-stop="backup" markdown>
+
+### Backup server powered off
+
+<span>Local logins <b>none</b></span> <span>Staff logins <b>none</b></span> <span>Session refreshes <b>none</b></span>
+[1 run](failures.md#backup-off)
+{ .gaps }
+
+New backups wait until it returns.
+
+<div class="tape" aria-hidden="true"><i style="flex-grow:80"></i></div>
+
+</section>
 
 </div>
 </div>
@@ -166,154 +217,133 @@ The strips are drawn to compare the failures and aren’t to scale. How long a p
 <div class="band" markdown>
 <div class="head" markdown>
 
-## Eleven faults found and fixed
+## Faults and fixes
 
-Each began as something a user or a test noticed. Open one for its cause and fix.
-
-[Read the full stories](lessons.md)
+[Incident notes, with run numbers](lessons.md)
 
 </div>
 <div class="body faults" markdown>
 
 <details name="fault" open markdown>
-<summary>Nobody could log in, even though the database was back</summary>
+<summary>Logins stayed down after the database had recovered</summary>
 <div class="answer" markdown>
 
-**Cause** A maintenance thread in Keycloak was waiting for an answer on a connection that had never been used. Its time limit only started after the first use.
+**Probable cause** A routine check of an unused database connection hung on the dead server. Keycloak's read timeout applies only once
+a connection has been used.
 
-**Fix** One database setting, `socketTimeout=2`, which counts from the moment a connection opens.
-
-[Read the full story](lessons.md#nobody-could-log-in-after-a-failover)
+**Fix** `socketTimeout=2` in the JDBC settings limits every read. The fault didn't return in three runs that tried to provoke it.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>One server took DNS and every web page with it</summary>
+<summary>One server took DNS and web routing down with it</summary>
 <div class="answer" markdown>
 
-**Cause** K3s starts one copy of its DNS service and one web router. Both were on the server I stopped.
+**Cause** K3s starts a single CoreDNS pod and a single Traefik pod. Both were on the server I stopped.
 
-**Fix** Every server now runs its own copy of both.
-
-[Read the full story](lessons.md#one-server-took-dns-and-the-web-with-it)
+**Fix** Both now run on every server.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>A healthy database shut itself down</summary>
+<summary>A healthy PostgreSQL primary shut itself down</summary>
 <div class="answer" markdown>
 
-**Cause** Shorter lock limits sped up failover, but an etcd election outlasted them.
+**Cause** I had shortened the primary's lease to speed up failover. An etcd election then delayed one renewal beyond the new limit.
 
-**Fix** I restored the default limits and accepted a longer pause.
-
-[Read the full story](lessons.md#a-healthy-database-shut-itself-down)
+**Fix** I went back to the default lease settings and accepted the longer outage.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>People who were already signed in got no answer</summary>
+<summary>Signed-in users got no answer while new logins worked</summary>
 <div class="answer" markdown>
 
-**Cause** Keycloak cached each session on a few of its copies, and the survivors kept asking the dead one.
+**Cause** Each session was cached on particular Keycloak instances, and the others kept asking the one that was down.
 
-**Fix** Sessions are kept only in the database.
-
-[Read the full story](lessons.md#signed-in-users-got-no-answer)
+**Fix** Keycloak's `stateless` feature, which keeps sessions only in PostgreSQL.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>A restore brought the data back and locked everyone out</summary>
+<summary>A restore brought back the data and locked out Keycloak</summary>
 <div class="answer" markdown>
 
-**Cause** The database operator treated the restored database as new, and gave it a new password.
+**Cause** CloudNativePG treats a restored database as a new one, so it generated a new password.
 
-**Fix** Ansible provides the password, so it is the same before and after.
-
-[Read the full story](lessons.md#a-restore-locked-everyone-out)
+**Fix** Ansible sets the password, which is now the same before and after a restore.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>A security fix blocked SSH to a load balancer</summary>
+<summary>A hardening rule blocked SSH to a load balancer</summary>
 <div class="answer" markdown>
 
-**Cause** One rule disables accounts numbered below 1000. The account used for SSH is number 501.
+**Cause** The rule disables accounts with a UID below 1000. The account that Lima creates for SSH has UID 501.
 
-**Fix** A written exception, and hardening that checks each machine before moving to the next.
-
-[Read the full story](lessons.md#a-security-fix-blocked-ssh-logins)
+**Fix** A documented exception. Hardening now also checks each machine before it starts the next.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>One service stopped getting updates</summary>
+<summary>Argo CD stopped updating one application</summary>
 <div class="answer" markdown>
 
-**Cause** The server died while Argo CD was saving its copy of Git, which left an empty index file.
+**Cause** The Git index in Argo CD's clone of the repository was empty, probably because a power cut had interrupted a write.
 
-**Fix** That copy is kept in memory, so every restart begins with a fresh one.
-
-[Read the full story](lessons.md#an-empty-file-stopped-updates)
+**Fix** The clone is kept in memory and downloaded again with each new Pod.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>Two directory servers disagreed about an account</summary>
+<summary>Replication failed between the directory servers</summary>
 <div class="answer" markdown>
 
-**Cause** A change failed to copy while one server was restarting, and Samba waited before trying again.
+**Cause** One server was restarting when the other tried to send it a change. Samba waits five minutes before it tries again.
 
-**Fix** It tries again much sooner.
-
-[Read the full story](lessons.md#two-directory-servers-disagreed-about-an-account)
+**Fix** The retry interval is now 30 seconds.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>Servers couldn’t find their own cluster</summary>
+<summary>Servers couldn't reach their own cluster's DNS</summary>
 <div class="answer" markdown>
 
-**Cause** The firewall rule that blocks the internet also blocked the cluster’s internal addresses.
+**Cause** The firewall rule that rejects internet traffic also rejected the cluster's internal service addresses.
 
-**Fix** The cluster’s two internal ranges are allowed.
-
-[Read the full story](lessons.md#servers-couldnt-find-their-own-cluster)
+**Fix** The rule now allows the Pod and Service networks.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>An offline install stopped after the cluster itself</summary>
+<summary>Argo CD couldn't fetch Git after an offline install</summary>
 <div class="answer" markdown>
 
-**Cause** The rule that limits SSH logins also locked out the account that serves Git without internet.
+**Cause** Offline, Argo CD reads the repository over SSH through an account called `git`. My list of accounts allowed to log in over SSH
+left it out.
 
-**Fix** That account is allowed too, and an install ends only when Argo CD has read Git.
-
-[Read the full story](lessons.md#an-offline-install-could-never-finish)
+**Fix** The account is on the list, and an install now fails if Argo CD can't read the repository.
 
 </div>
 </details>
 
 <details name="fault" markdown>
-<summary>The tests needed more careful timing</summary>
+<summary>The tests recorded wrong results</summary>
 <div class="answer" markdown>
 
-**Cause** The laptop fell asleep during a restore. Logins that got no answer in time were counted as lost.
+**Cause** The Mac slept during one restore, which added minutes to its time. Separately, a check that got no answer was counted as a lost
+login.
 
-**Fix** The tests check for sleep, and count “lost” and “couldn’t be checked” separately.
-
-[Read the full story](lessons.md#the-tests-needed-more-careful-timing)
+**Fix** The restore timer rejects a run in which the Mac slept, and unchecked logins have their own count.
 
 </div>
 </details>
@@ -324,11 +354,9 @@ Each began as something a user or a test noticed. Open one for its cause and fix
 <div class="band" markdown>
 <div class="head" markdown>
 
-## What I built, and where to check it
+## Implementation
 
-Each part links to a page that explains it and to its code.
-
-[Why I chose each part](decisions.md)
+[Design decisions and trade-offs](decisions.md)
 
 </div>
 <div class="body" markdown>
@@ -337,7 +365,8 @@ Each part links to a page that explains it and to its code.
 
 ### Ansible and Bash
 
-One command, `./lab`, runs everything. Ansible sets up all eight machines, and running it again leaves them as they are.
+`./lab` creates the machines, and Ansible configures them. Hardening works through one machine at a time and checks the whole lab before
+the next.
 
 [Map of the code](code.md) [Ansible code](../ansible)
 { .checks }
@@ -348,7 +377,7 @@ One command, `./lab`, runs everything. Ansible sets up all eight machines, and r
 
 ### Kubernetes and GitOps
 
-Three K3s servers behind HAProxy and Keepalived. Argo CD installs what is in Git and reverses manual changes.
+K3s with embedded etcd on three servers. Argo CD deploys the applications from Git and corrects drift in the fields it manages.
 
 [How it works](how-it-works.md) [GitOps code](../gitops)
 { .checks }
@@ -359,7 +388,7 @@ Three K3s servers behind HAProxy and Keepalived. Argo CD installs what is in Git
 
 ### Keycloak and PostgreSQL
 
-Three copies of each. A login counts only once two servers have it, and staff passwords stay in the directory.
+Synchronous replication puts every confirmed write on two servers. If only one PostgreSQL instance is left, writes and logins stop.
 
 [Database failover](failures.md#why-the-database-waits) [Keycloak code](../gitops/keycloak)
 { .checks }
@@ -370,20 +399,20 @@ Three copies of each. A login counts only once two servers have it, and staff pa
 
 ### Linux hardening
 
-After hardening, an OpenSCAP scan showed 93 to 95% of CIS Level 2 checks and 86 to 88% of STIG checks passed. Every skipped rule has a written reason.
+In OpenSCAP scans, the machines passed 50 to 51% of the CIS Level 2 checks before hardening and 93 to 95% afterwards.
 
-[Security](security.md) [List of exceptions](../hardening/exceptions.txt)
+[Security](security.md) [Rules skipped, with reasons](../hardening/exceptions.txt)
 { .checks }
 
 </section>
 
 <section class="skill" markdown>
 
-### Disaster recovery
+### Backup and recovery
 
-I destroyed the database and the cluster in separate tests, restored each from backup, and logged in again.
+Separate tests delete all three PostgreSQL instances, or the etcd data on all three servers, and restore them from the backup server.
 
-[Backups](backups.md) [Test script](../tests/disaster.sh)
+[Backups](backups.md) [Restore test](../tests/disaster.sh)
 { .checks }
 
 </section>
@@ -392,7 +421,8 @@ I destroyed the database and the cluster in separate tests, restored each from b
 
 ### Installing without internet
 
-One signed file and the RHEL DVD replace the registries, GitHub and time servers.
+All eight machines can be installed from one signed bundle and the RHEL DVD, behind a firewall that rejects traffic to the internet. The Mac
+that runs Ansible needs its own tools beforehand.
 
 [Without internet](offline.md) [Offline code](../offline)
 { .checks }
@@ -405,34 +435,36 @@ One signed file and the RHEL DVD replace the registries, GitHub and time servers
 <div class="band" markdown>
 <div class="head" markdown>
 
-## What the tests cover
+## What the tests don't cover
 
 </div>
 <div class="body" markdown>
 
-The tests show how the software recovers when a machine stops. I ran most failures one to three times, with all eight virtual
-machines on one laptop and one backup server. I didn't test failing hardware, slow disks or an unreliable network.
+All eight machines shared one laptop's power, disk and network, and most failures were tested one to three times. I didn't test failing
+disks, packet loss, clock drift or heavy load. The lab has [no fencing](failures.md#no-fencing).
 
-[All the raw results](../tests/measurements.md)
+[Measurements and excluded runs](../tests/measurements.md) · [Raw results](../tests/results)
 
 </div>
 </div>
 
 <div class="close" markdown>
 
-## Build your own
+## Run the lab
 
-The whole platform runs on one Apple Silicon Mac.
+It needs an Apple Silicon Mac with 34 GiB of memory to spare, a fork of the repository and the RHEL DVD. Rocky Linux works
+too, without the DVD. After [the setup](run-it.md), these commands start the eight machines, configure them, make a first backup,
+run the health check, and power off the server with the PostgreSQL primary:
 
 ```bash
-./lab setup       # tools, keys and passwords
-./lab image       # turn the RHEL DVD into a disk
-./lab up          # start eight machines
-./lab provision   # build everything with Ansible
-./lab failover lb database directory
+./lab up
+./lab provision
+./lab backup
+./lab verify
+./lab failover database
 ```
 
-[Run it yourself](run-it.md){ .go .first } [Read the code](https://github.com/NeshHari/highly-available-kubernetes){ .go }
+[Full instructions](run-it.md){ .go .first } [Code on GitHub](https://github.com/NeshHari/highly-available-kubernetes){ .go }
 { .ways }
 
 </div>

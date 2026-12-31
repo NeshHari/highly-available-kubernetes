@@ -77,10 +77,21 @@
   .md-sidebar--primary .md-nav__link { font: 600 0.8rem/1.35 var(--head); border-radius: 0.22rem; background: var(--slab); margin-block: 0.36rem; box-shadow: 0 0.13rem var(--slab-edge); }
   .md-sidebar--primary .md-nav__link.md-nav__link--active { background: var(--blue); color: var(--base) !important; box-shadow: 0 0.18rem var(--lit-edge); }
 }
+@media (max-width: 59.98em) {
+  /* The button for the page's contents is in the top bar, so that it covers no text. */
+  .md-sidebar--secondary { top: 0.25rem; right: 4.8rem; bottom: auto; z-index: 5; }
+  .md-sidebar--secondary .md-sidebar-button { background: none; color: var(--text); border-radius: 0.22rem; box-shadow: none; backdrop-filter: none; }
+  .md-sidebar--secondary .md-sidebar-button:is(:hover, :focus), .md-sidebar--secondary :checked ~ .md-sidebar-button__wrapper .md-sidebar-button { background: var(--blue); color: var(--base); }
+  .md-sidebar--secondary .md-sidebar__scrollwrap { flex-direction: column; }
+  .md-sidebar--secondary .md-sidebar__inner { top: 2.4rem; right: -4.2rem; bottom: auto; max-height: 70vh; border: 1px solid var(--surface0); }
+  body:has(.md-sidebar--secondary:not([hidden])) .md-header__title { margin-right: 2rem; }
+}
 @media (max-width: 44rem) { .md-header__title { font-size: 0.82rem; margin-left: 0.2rem; } }
+@media (max-width: 27em) { .md-header .md-header__title { font-size: 0.74rem; } }
 @media (max-width: 23em) {
   .md-header .md-header__title { font-size: 0.67rem; margin-inline: 0; }
   .md-header .md-header__button { margin-inline: 0.08rem; }
+  .md-sidebar--secondary { right: 4.4rem; }
 }
 
 /* Footer */
@@ -99,7 +110,7 @@
   .md-header { height: var(--top); }
   .md-header__inner { height: 100%; max-width: none; padding: 0 calc(max(1.2rem, 50vw - 36rem) - 0.6rem); align-items: center; }
   .md-header__title { flex: none; width: 14rem; margin: 0 auto 0 0.2rem; }
-  .md-header .md-search__button { width: auto; }
+  .md-header .md-search__button { width: auto; padding-right: 3rem; }
   .md-header__source { width: auto; margin-left: 0.2rem; }
   .md-source__repository { display: none; }
   .md-source { transition: translate 0.35s var(--ease); }
@@ -155,29 +166,41 @@
 .md-typeset .diagram-link { display: block; width: fit-content; margin: -1em 0 2em; font-size: 0.75rem; }
 .md-typeset .md-typeset__scrollwrap { margin-inline: 0; }
 .md-typeset .md-typeset__table { display: block; padding: 0; }
-.md-typeset table:not([class]) { display: table; overflow-wrap: anywhere; width: 100%; font-size: 0.78rem; border: 0; border-radius: 0; box-shadow: none; background: none; }
+.md-typeset table:not([class]) { display: table; overflow-wrap: break-word; width: 100%; font-size: 0.78rem; border: 0; border-radius: 0; box-shadow: none; background: none; }
 .md-typeset table:not([class]) :is(th, td) { padding: 0.8em 1.4em 0.8em 0; min-width: 0; }
 .md-typeset table:not([class]) th { font: 650 0.82rem/1.3 var(--head); vertical-align: bottom; color: var(--text); background: none; border-bottom: 2px solid var(--surface2); }
 .md-typeset table:not([class]) td { border-top: 1px solid var(--surface0); }
 .md-typeset table:not([class]) tbody tr:first-child td { border-top: 0; }
 .md-typeset table:not([class]) td:first-child { font-weight: 550; }
+.md-typeset table:not([class]) td[data-tight] { white-space: nowrap; }
 .md-typeset table:not([class]) tbody tr:hover { background: none !important; box-shadow: none !important; }
+.md-typeset a[href*=".jsonl#L"]::after { display: none !important; } /* run numbers */
 .md-typeset code { overflow-wrap: anywhere; }
-.md-typeset .highlight pre > code { border-radius: 0.3rem; background: var(--slab); box-shadow: 0 0.18rem var(--slab-edge); line-height: 1.65; padding: 1em 2.5em 1em 1.1em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md-typeset tr:has(:target) { background: var(--slab); }
+.md-typeset .highlight pre > code { border-radius: 0.3rem; background: var(--slab); box-shadow: 0 0.18rem var(--slab-edge); line-height: 1.65; padding: 1em 2.5em 1em 1.1em; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
 @media (max-width: 40em) {
-  .md-typeset table:not([class]) { table-layout: fixed; font-size: 0.73rem; }
+  .md-typeset table:not([class]) { font-size: 0.78rem; }
   .md-typeset table:not([class]) :is(th, td) { padding: 0.65em 0.7em 0.65em 0; }
+  /* Wide tables become a list of cards. bar.js marks them and names each cell after its column. */
+  .md-typeset table[data-stack]:not([class]) :is(tbody, tr, td) { display: block; }
+  .md-typeset table[data-stack]:not([class]) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .md-typeset table[data-stack]:not([class]) tr { padding: 0.8em 0; border-top: 1px solid var(--surface1); }
+  .md-typeset table[data-stack]:not([class]) td { padding: 0.12em 0; border: 0; }
+  .md-typeset table[data-stack]:not([class]) td:first-child { font: 650 0.86rem/1.35 var(--head); padding-bottom: 0.3em; }
+  .md-typeset table[data-stack]:not([class]) td:not(:first-child)::before { content: attr(data-label) ": "; color: var(--subtext); }
+  .md-typeset table[data-short]:not([class]) td:not(:first-child) { display: grid; grid-template-columns: 1fr auto; gap: 1rem; }
+  .md-typeset table[data-short]:not([class]) td:not(:first-child)::before { content: attr(data-label); }
   .md-typeset :is(h1, h2, h3) { overflow-wrap: anywhere; }
 }
 
-/* A strip of logins: full blocks got through, low red ones didn't. The model fills one, and the test results use the same. */
+/* A strip of logins: high and blue where they got through, low and red where they didn't. The model fills one, and the test results have others. */
 .tape {
   --blocks: 40;
   display: flex; align-items: flex-end; height: 1.5rem; transform: skewX(-12deg);
   mask: linear-gradient(90deg, transparent 10%, #000 0 84%, transparent 0) 0 0 / calc(100% / var(--blocks)) 100%;
 }
+.run .tape { mask: none; } /* to scale, so without gaps between blocks */
 .tape i { flex: 1 1 0; height: 100%; background: var(--work); }
-.tape .slow { height: 68%; background: var(--wait); }
 .tape .no { height: 34%; background: var(--stop); }
 
 /* The home page. Text on the left, and on the right a model that stays and acts out the text beside it. */
@@ -200,20 +223,24 @@ body:has(#stage) .md-header__topic + .md-header__topic { display: none; }
 @supports (height: 1svh) { .tour { --tall: calc(100svh - var(--top)); } }
 #stage { grid-area: 1 / 2; align-self: start; position: sticky; top: var(--top); height: var(--tall); display: flex; flex-direction: column; justify-content: center; padding-right: max(0rem, calc(var(--side) - 1.2rem)); }
 .steps { grid-area: 1 / 1; min-width: 0; }
-.step { min-height: var(--tall); display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 0.6rem 0 clamp(0.6rem, 7vh, 3.4rem); }
+.lead { display: none; } /* only narrow screens show it, below the model */
+.step { min-height: calc(var(--tall) * 0.8); display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 0.6rem 0 clamp(0.6rem, 7vh, 3.4rem); }
+.step:is(:first-child, :last-child) { min-height: var(--tall); }
 .md-typeset .step h1 { font-size: clamp(1.5rem, min(5.3vw, 10vh), 5rem); line-height: 0.95; letter-spacing: -0.045em; font-weight: 800; margin: 0 0 0.36em; max-width: 9.2ch; }
 .md-typeset .step h2 { font-size: clamp(1.3rem, min(3.9vw, 7.6vh), 3.3rem); line-height: 0.98; letter-spacing: -0.042em; font-weight: 780; margin: 0 0 0.5em; }
 .md-typeset .step p { font-size: clamp(0.75rem, min(1.32vw, 2.8vh), 0.98rem); line-height: 1.5; margin: 0 0 0.85em; max-width: 42ch; }
 .md-typeset .step p:last-child { margin-bottom: 0; }
-.md-typeset .step .byline { font-size: clamp(0.68rem, 1.2vw, 0.86rem); color: var(--subtext); margin-bottom: 1.3em; }
+.md-typeset .step .byline { font-size: clamp(0.68rem, 1.2vw, 0.82rem); color: var(--subtext); }
+.md-typeset .step .second { color: var(--subtext); }
 .md-typeset .step .byline a { font-weight: 600; color: var(--text); }
-.md-typeset .step .ways { max-width: none; margin-block: 0.6em 1.3em; }
+.md-typeset .step .ways { max-width: none; margin-block: 0.5em 1.4em; }
 .md-typeset .step .tour-link { font-weight: 550; }
+.step .down { display: none; } /* only narrow screens show it, where the model is below the first screen */
 .tour-link::after { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -0.12em; margin-left: 0.4em; background: currentcolor; mask: var(--onward) center / contain; rotate: 90deg; transition: translate 0.35s var(--ease); }
 .tour-link:is(:hover, :focus-visible)::after { translate: 0 0.15em; }
 :is(.step, .rest) .headerlink { display: none; }
 .md-typeset .step :is(h1, h2) { scroll-margin-top: 18vh; } /* links to a part leave room above it */
-.md-typeset .step:first-child h1 { scroll-margin-top: calc(var(--share, 0px) + 40vh); }
+.md-typeset .step:first-child h1 { scroll-margin-top: 100vh; }
 
 /* The model */
 .picture { position: relative; flex: 1 1 auto; min-height: 0; max-height: 46rem; }
@@ -222,8 +249,9 @@ body:has(#stage) .md-header__topic + .md-header__topic { display: none; }
 .names > * { position: absolute; left: 0; top: 0; white-space: nowrap; line-height: 1; will-change: transform; }
 .name { font-size: 0.8rem; font-weight: 500; color: var(--subtext); --y: 0%; }
 .part { --x: calc(-100% - 0.6rem); --y: -50%; color: var(--text); }
+.role { --y: -50%; padding: 0.22em 0.5em; border-radius: 0.2rem; background: var(--text); color: var(--base); font-size: 0.68rem; font-weight: 600; }
 /* Power controls sit on the top face. A stopped machine has a square stop light. */
-.tag { display: grid; place-items: center; width: 1.3em; height: 1.3em; font-size: clamp(0.92rem, 1.7vw, 1.3rem); color: var(--text); border-radius: 50%; cursor: pointer; pointer-events: auto; transition: color 0.25s, background-color 0.25s; }
+.tag { display: grid; place-items: center; box-sizing: content-box; width: 1.3em; height: 1.3em; padding: 0.35em; background-clip: content-box; font-size: clamp(0.92rem, 1.7vw, 1.3rem); color: var(--text); border-radius: 50%; cursor: pointer; pointer-events: auto; transition: color 0.25s, background-color 0.25s; }
 .tag::before, .tag::after { content: ""; grid-area: 1 / 1; transition: transform 0.25s var(--ease); }
 .tag::before { width: 0.76em; height: 0.76em; border: 0.11em solid; border-top-color: transparent; border-radius: 50%; box-sizing: border-box; }
 .tag::after { width: 0.11em; height: 0.43em; background: currentcolor; border-radius: 1em; transform: translateY(-54%); }
@@ -231,24 +259,30 @@ body:has(#stage) .md-header__topic + .md-header__topic { display: none; }
 .tag.off { color: var(--red); }
 .tag.off::before { background: currentcolor; width: 0.55em; height: 0.55em; border-radius: 0.1em; border: 0; }
 .tag.off::after { transform: scale(0); }
-.tag:is(:hover, :focus-visible) { background: var(--text); color: var(--base); }
-.tag.off:is(:hover, :focus-visible) { background: var(--base); color: var(--red); }
+.tag:is(:hover, :focus-visible) { background-color: var(--text); color: var(--base); }
+.tag.off:is(:hover, :focus-visible) { background-color: var(--base); color: var(--red); }
 
 /* Under the model: the logins, what is happening, and one button */
 .desk { flex: none; width: min(34rem, 100% - 5rem); margin: 0 auto; padding-bottom: clamp(0.8rem, 5vh, 2.6rem); }
-.live { display: grid; grid-template-columns: auto 1fr 5.6rem; align-items: center; gap: 0.9rem; font-size: 0.74rem; color: var(--subtext); }
+.live { display: grid; grid-template-columns: auto 1fr 5rem; align-items: center; gap: 0.9rem; font-size: 0.74rem; color: var(--subtext); }
 .live[hidden] { display: none; }
 .live .tape { --blocks: 32; height: 0.9rem; }
 .live .verdict { color: var(--text); font-weight: 600; }
 .live.bad .verdict { color: var(--red); }
 .caption { display: flex; align-items: center; justify-content: space-between; gap: 1.2rem; min-height: 3.8rem; }
 .md-typeset .caption p { margin: 0; font-size: clamp(0.78rem, 1.3vw, 0.94rem); font-weight: 500; line-height: 1.35; max-width: 40ch; text-wrap: pretty; }
+.foot { display: flex; justify-content: space-between; gap: 1rem; min-height: 1.5rem; font-size: 0.7rem; line-height: 1.5rem; color: var(--subtext); }
+.hold { padding: 0 0.3rem; font: inherit; font-weight: 600; color: var(--text); text-decoration: underline; text-decoration-color: var(--blue); text-underline-offset: 0.2em; cursor: pointer; }
+.hold[hidden] { display: none; }
 .caption p.new { animation: arrive 0.5s var(--ease); }
 @keyframes arrive { from { opacity: 0; translate: 0 0.35rem; } }
 
 /* Which part of the tour this is: a small rack, with one machine pulled out */
 .scenes { position: absolute; z-index: 1; right: max(1rem, var(--side) - 3rem); top: 50%; translate: 0 -50%; display: flex; flex-direction: column; }
 .md-typeset .scenes a:not(.headerlink, .md-button) { display: grid; place-items: center end; width: 2.4rem; height: 1.15rem; background: none; padding: 0; }
+.scenes span { position: absolute; right: 0; top: -1.4rem; font-size: 0.7rem; font-weight: 600; line-height: 1.3; white-space: nowrap; color: var(--subtext); opacity: 0; transition: opacity 0.2s; }
+.scenes a:is([aria-current="step"], :hover, :focus-visible) span { opacity: 1; }
+.scenes:has(a:is(:hover, :focus-visible)) a[aria-current="step"]:not(:hover, :focus-visible) span { opacity: 0; }
 .scenes a::before { content: ""; width: 1.5rem; height: 0.5rem; border-radius: 0.1rem; background: var(--surface0); box-shadow: 0 0.16rem var(--slab-edge); transition: translate 0.45s var(--land), background-color 0.25s, box-shadow 0.25s; }
 .scenes a:is(:hover, :focus-visible)::before { background: var(--surface2); translate: -0.25rem 0; }
 .scenes a[aria-current="step"]::before { background: var(--blue); box-shadow: 0 0.16rem var(--lit-edge); translate: -0.6rem 0; }
@@ -269,12 +303,14 @@ body:has(#stage) .md-header__topic + .md-header__topic { display: none; }
 .md-typeset .rest h3 { margin: 0; font-size: 1.16rem; }
 .md-typeset .run p { margin: 0; color: var(--subtext); }
 .run > :is(h3, p) { grid-column: 1; }
+.gaps span { margin-right: 0.75em; white-space: nowrap; }
+.gaps b { color: var(--text); font-weight: 650; }
+.run .gaps + .tape + p, .run .gaps + p { margin-top: 0.3rem; }
 .run .control { grid-area: 1 / 2 / 3; }
 .run .tape { grid-column: 1 / -1; margin-top: 0.7rem; }
-.md-typeset .key { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 2.2rem 0 0; font-size: 0.74rem; color: var(--subtext); }
+.md-typeset .body > .key { display: flex; flex-wrap: wrap; gap: 0.2rem 1.1rem; margin: 0 0 1.8rem; font-size: 0.74rem; color: var(--subtext); }
+.key > span { display: inline-flex; align-items: center; gap: 0.45rem; }
 .key .tape { --blocks: 1; width: 0.7rem; height: 0.9rem; }
-.key .tape:not(:first-child) { margin-left: 0.9rem; }
-.md-typeset .note { margin-top: 0.5rem; font-size: 0.74rem; color: var(--subtext); }
 
 /* One line for each fault. It opens in place. */
 .faults { interpolate-size: allow-keywords; }
@@ -287,10 +323,9 @@ body:has(#stage) .md-header__topic + .md-header__topic { display: none; }
 .md-typeset .faults summary::after { content: ""; position: absolute; inset: 1rem 0.2rem auto auto; width: 1.1rem; height: 1.1rem; background: var(--overlay0); mask: var(--onward) center / contain no-repeat; rotate: 90deg; transform: none; transition: rotate 0.35s var(--ease), background-color 0.2s; }
 .md-typeset .faults details[open] > summary::after { rotate: -90deg; background: var(--blue); transform: none; }
 .md-typeset .faults summary:hover::after { background: var(--blue); }
-.answer { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem 2rem; padding-bottom: 1.8rem; }
+.answer { display: grid; gap: 0.9rem; padding-bottom: 1.8rem; }
 .md-typeset .answer p { margin: 0; }
 .md-typeset .answer p strong { display: block; font-family: var(--head); }
-.answer p:last-child { grid-column: 1 / -1; }
 .faults details::details-content { height: 0; overflow: clip; transition: height 0.45s var(--ease), content-visibility 0.45s allow-discrete; }
 .faults details[open]::details-content { height: auto; }
 
@@ -306,26 +341,36 @@ body:has(#stage) .md-header__topic + .md-header__topic { display: none; }
 .close > :not(.highlight) { grid-column: 1; }
 .md-typeset .close .ways { margin-top: 1em; }
 
-/* Narrow screens: the model stays at the top, and the text passes below it. The same condition is in lab.js. */
+/* Narrow screens: the first part of the text comes first, then the model, which stays at the top while the rest passes below it.
+   The same condition is in lab.js. */
 @media (max-width: 30rem), (max-width: 59.99rem) and (orientation: portrait) {
-  .tour { --share: calc(var(--tall) * 0.54); display: block; padding: 0; }
-  #stage { height: var(--share); z-index: 2; background: var(--page); padding: 0 0.8rem 0.3rem; border-bottom: 1px solid var(--surface0); }
-  .steps { padding: 0 max(1rem, calc(50vw - 17rem)); }
-  .step { min-height: calc(var(--tall) - var(--share)); justify-content: flex-start; padding: 1.2rem 0 1.4rem; }
-  .md-typeset .step h1 { font-size: clamp(1.5rem, min(9.4vw, 6.2vh), 3.6rem); max-width: none; }
-  .md-typeset .step h2 { font-size: clamp(1.25rem, 7vw, 2.4rem); }
-  .md-typeset .step p { font-size: clamp(0.74rem, 3.7vw, 1rem); line-height: 1.45; }
-  .md-typeset .step :is(h1, h2) { scroll-margin-top: var(--share); }
-  .tag { font-size: 0.8rem; }
-  .name { font-size: 0.62rem; }
-  .desk { width: min(34rem, 100%); padding-bottom: 0.2rem; }
-  .live { gap: 0.6rem; grid-template-columns: auto 1fr 4.9rem; font-size: 0.64rem; }
+  .tour { --share: calc(var(--tall) * 0.56); display: flex; flex-direction: column; padding: 0; }
+  .steps { display: contents; }
+  #stage { height: var(--share); width: 100%; align-self: auto; flex: none; z-index: 2; background: var(--page); padding: 0 0.8rem 0.2rem; border-bottom: 1px solid var(--surface0); scroll-margin-top: -1rem; }
+  .step { min-height: calc(var(--tall) - var(--share)); justify-content: flex-start; padding: 1.2rem max(1rem, calc(50vw - 17rem)) 1.4rem; }
+  .step:first-child { order: -1; min-height: min(var(--tall), 31rem); padding-block: 1.4rem 1rem; }
+  .has-model .step .down { display: block; margin: auto 0 0; }
+  .lead { display: block; min-height: calc(var(--tall) - var(--share)); padding: 1.2rem max(1rem, calc(50vw - 17rem)); }
+  .md-typeset .lead p { margin: 0; font-size: clamp(0.78rem, 3.9vw, 1rem); line-height: 1.45; }
+  .step:last-child { min-height: calc(var(--tall) - var(--share)); }
+  .md-typeset .step h1 { font-size: clamp(1.5rem, 9.2vw, 3.6rem); max-width: none; margin-bottom: 0.45em; scroll-margin-top: 100vh; }
+  .md-typeset .step h2 { font-size: clamp(1.25rem, 6.6vw, 2.4rem); }
+  .md-typeset .step p { font-size: clamp(0.78rem, 3.9vw, 1rem); line-height: 1.45; }
+  .md-typeset .step h2 { scroll-margin-top: calc(var(--share) + 1rem); }
+  .md-typeset .highlight pre > code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tag { font-size: 0.86rem; }
+  .name { font-size: 0.72rem; }
+  .role { font-size: 0.62rem; }
+  .desk { width: min(34rem, 100%); padding-bottom: 0; }
+  .live { gap: 0.6rem; grid-template-columns: auto 1fr 4.2rem; font-size: 0.68rem; }
   .live .tape { height: 0.65rem; }
   .caption { min-height: 2.7rem; gap: 0.7rem; }
-  .md-typeset .caption p { font-size: 0.7rem; }
-  .desk .control { font-size: 0.66rem; padding: 0.4rem 0.55rem; }
-  .scenes { position: static; translate: none; flex-direction: row; justify-content: center; padding-top: 0.3rem; }
+  .md-typeset .caption p { font-size: 0.74rem; }
+  .foot { min-height: 1.3rem; font-size: 0.66rem; line-height: 1.3rem; }
+  .desk .control { font-size: 0.7rem; padding: 0.5rem 0.6rem; }
+  .scenes { position: relative; right: auto; top: auto; translate: none; flex-direction: row; justify-content: center; padding-top: 1.1rem; }
   .md-typeset .scenes a:not(.headerlink, .md-button) { place-items: center; width: 1.7rem; height: 1.2rem; }
+  .scenes span { inset: 0.2rem 0 auto; text-align: center; }
   .scenes a::before { width: 1.2rem; height: 0.3rem; box-shadow: 0 0.1rem var(--slab-edge); }
   .scenes a:is(:hover, :focus-visible, [aria-current="step"])::before { translate: 0 -0.08rem; }
 }
@@ -337,7 +382,7 @@ body:has(#stage) .md-header__topic + .md-header__topic { display: none; }
   .md-typeset .close .highlight { margin: 0.6rem 0 0.4rem; }
 }
 @media (max-width: 36rem) {
-  .answer, .skill { grid-template-columns: minmax(0, 1fr); }
+  .skill { grid-template-columns: minmax(0, 1fr); }
   .skill .checks { grid-column: 1; }
   .run { grid-template-columns: 1fr; }
   .run .control { grid-area: auto; justify-self: start; margin-top: 0.6rem; }
@@ -363,23 +408,25 @@ body:has(#stage) .md-header__topic + .md-header__topic { display: none; }
   .md-typeset a.go:not(.headerlink, .md-button) { font-size: 0.64rem; padding: 0.45em 0.75em; white-space: nowrap; }
 }
 @media (max-height: 24rem) and (max-width: 40rem) {
-  .live { display: none; }
+  :is(.live, .foot) { display: none; }
   .desk { width: calc(100% - 3.4rem); }
   .caption { gap: 0.5rem; }
   .md-typeset .caption p { font-size: 0.6rem; line-height: 1.25; }
   .desk .control { font-size: 0.6rem; padding: 0.35rem 0.45rem; }
 }
 @media (max-width: 21rem) {
-  .name { font-size: 0.52rem; }
-  .tag { font-size: 0.62rem; }
-  .md-typeset .caption p { font-size: 0.62rem; }
-  .tour { --share: calc(var(--tall) * 0.52); --balancer-offset: -68%; }
-  .step { padding: 0.8rem 0; }
+  .name { font-size: 0.62rem; }
+  .role { font-size: 0.56rem; }
+  .tag { font-size: 0.72rem; }
+  .md-typeset .caption p { font-size: 0.66rem; }
+  .tour { --balancer-offset: -68%; }
 }
 
 /* The drawing waits out of sight while the model loads. It shows at once if the model can't, and after a while if it never came. */
 #stage > p { margin: 0; max-height: 100%; overflow: hidden; }
-.md-typeset #stage p > img { width: 100%; max-width: 100%; max-height: calc(var(--share, var(--tall)) - 1.2rem); object-fit: contain; margin: 0; }
+.md-typeset #stage p > img { width: 100%; max-width: 100%; max-height: calc(var(--share, var(--tall)) - 3.6rem); object-fit: contain; margin: 0; }
+.md-typeset #stage .diagram-link { margin: 0.6rem auto 0; }
+html:not(.has-model) .with-model { display: none; }
 @media (scripting: enabled) { html:not(.no-model) #stage > p { animation: appear 0.4s 8s both; } }
 .picture, .desk { animation: appear 0.7s var(--ease) both; }
 @keyframes appear { from { opacity: 0; } }
