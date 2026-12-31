@@ -19,10 +19,10 @@ A platform engineering project by [Nesh Hari](https://github.com/NeshHari){ rel=
 
 # Switch off a server. Can you still log in?
 
-I built this Keycloak login service on eight RHEL 10 virtual machines with Kubernetes, Ansible and Bash, then stopped them
-one at a time.
+I built this Keycloak login service on eight RHEL 10 virtual machines with Kubernetes, Ansible and Bash, then switched off six
+of them one at a time.
 
-**Every confirmed login and write survived.** New logins paused when the PostgreSQL primary failed.
+**The final runs lost no confirmed login or write.** New logins paused when the PostgreSQL primary failed.
 
 [See the test results](#test-results){ .go .first } [Read the code](https://github.com/NeshHari/highly-available-kubernetes){ .go }
 { .ways }
@@ -96,7 +96,7 @@ After the restore, users could log in again. Changes that hadn’t reached the b
 ## What users saw { #test-results }
 
 Test clients kept logging in while I stopped one machine at a time. Afterwards I checked every login and write that had
-been confirmed. None were lost.
+been confirmed. The final runs lost none, and [four earlier ones](../tests/measurements.md#about-the-numbers) are explained.
 
 [How the tests work](failures.md)
 

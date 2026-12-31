@@ -129,8 +129,9 @@ Every run is in [tests/results/failover.jsonl](results/failover.jsonl). A few ne
 - The first four lines don't record which server led etcd, so the tables leave them out.
 - The 16-minute outage shows as 117 seconds, because the test stopped measuring after 3 minutes.
 - The 86-second run had another health check running beside it, so the tables leave it out.
-- The "lost" logins in some early runs most likely come from the test, which didn't wait long enough for slow answers. It now
-  counts "no answer" separately.
+- Four early runs on 19 December, out of 88 in total, counted lost logins: 3, 2, 1 and 13. They most likely come from the
+  test, which didn't wait long enough for slow answers. It now counts "no answer" separately, and no run since has lost any.
+- The backup server and the second directory server were never switched off in these tests.
 
 The login marks in the picture are in [logins.jsonl](../docs/pictures/logins.jsonl), and
 [draw.py](../docs/pictures/draw.py) turns them into the picture.

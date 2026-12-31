@@ -12,8 +12,9 @@
 </a>
 
 A Keycloak login service on eight RHEL 10 virtual machines, built by [Nesh Hari](https://github.com/NeshHari) with Kubernetes,
-Ansible and Bash. I killed the machines one at a time while test clients kept logging in, then checked every login and write
-that had been confirmed. None were lost.
+Ansible and Bash. I switched off six of the eight one at a time while test clients kept logging in, then checked every login
+and write that had been confirmed. The final runs lost none. Four earlier runs counted lost logins, and the
+[measurements](tests/measurements.md#about-the-numbers) say why.
 
 New logins stop when the PostgreSQL primary dies and resume once a replica takes over. The [website](https://neshhari.github.io/highly-available-kubernetes/) has a 3D
 model of the lab where you can switch machines off and watch this happen.

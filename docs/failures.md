@@ -1,6 +1,7 @@
 # When something dies
 
-Every confirmed login and write survived the single-machine tests. New logins paused when the server running the PostgreSQL
+I switched off six of the eight machines, one at a time: both load balancers, all three Kubernetes servers and one directory
+server. The final runs lost no confirmed login or write. New logins paused when the server running the PostgreSQL
 primary stopped, because [a replica waits before it takes over](#why-the-database-waits).
 
 `./lab failover` stops a virtual machine without warning. On a surviving machine, six clients each repeat one job and record
