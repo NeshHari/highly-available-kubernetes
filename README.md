@@ -69,7 +69,7 @@ on one laptop and one backup server. I didn't test failing hardware, slow disks 
 ## Read more
 
 - [Test results](https://neshhari.github.io/highly-available-kubernetes/#test-results): what users saw when each machine stopped
-- [Faults and fixes](https://neshhari.github.io/highly-available-kubernetes/lessons/): ten problems the tests found, and how I fixed them
+- [Faults and fixes](https://neshhari.github.io/highly-available-kubernetes/lessons/): eleven problems the tests found, and how I fixed them
 - [How it works](https://neshhari.github.io/highly-available-kubernetes/how-it-works/): one login, from browser to database
 - [When something dies](https://neshhari.github.io/highly-available-kubernetes/failures/#why-the-database-waits): why the database waits before taking over
 - [Security](https://neshhari.github.io/highly-available-kubernetes/security/): hardening, secrets and the remaining risks

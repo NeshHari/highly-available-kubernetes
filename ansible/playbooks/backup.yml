@@ -11,6 +11,15 @@
       ansible.builtin.set_fact:
         backup_name: "manual-{{ now(utc=true, fmt='%Y%m%d%H%M%S') }}"
 
+    # Right after an install, Argo CD may not have created it yet.
+    - name: Wait until there is a database
+      ansible.builtin.command: "{{ backup_kubectl }} get cluster.postgresql.cnpg.io/login-db"
+      register: backup_database
+      changed_when: false
+      retries: 120
+      delay: 5
+      until: backup_database.rc == 0
+
     - name: Wait until the database can reach the backup machine
       ansible.builtin.command: >-
         {{ backup_kubectl }} wait --for=condition=ContinuousArchiving

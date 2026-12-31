@@ -166,7 +166,7 @@ The strips are drawn to compare the failures and aren’t to scale. How long a p
 <div class="band" markdown>
 <div class="head" markdown>
 
-## Ten faults found and fixed
+## Eleven faults found and fixed
 
 Each began as something a user or a test noticed. Open one for its cause and fix.
 
@@ -288,6 +288,19 @@ Each began as something a user or a test noticed. Open one for its cause and fix
 **Fix** The cluster’s two internal ranges are allowed.
 
 [Read the full story](lessons.md#servers-couldnt-find-their-own-cluster)
+
+</div>
+</details>
+
+<details name="fault" markdown>
+<summary>An offline install stopped after the cluster itself</summary>
+<div class="answer" markdown>
+
+**Cause** The rule that limits SSH logins also locked out the account that serves Git without internet.
+
+**Fix** That account is allowed too, and an install ends only when Argo CD has read Git.
+
+[Read the full story](lessons.md#an-offline-install-could-never-finish)
 
 </div>
 </details>

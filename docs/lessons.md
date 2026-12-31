@@ -1,6 +1,6 @@
 # Faults and fixes
 
-I found and fixed ten faults by stopping machines and checking what users could still do. In one of them, the database was
+I found and fixed eleven faults by stopping machines and checking what users could still do. In one of them, the database was
 back but Keycloak still couldn't log anyone in. The last one was in [the tests themselves](#the-tests-needed-more-careful-timing).
 
 ## Nobody could log in after a failover
@@ -88,6 +88,18 @@ hid the problem.
 The firewall rule that refuses all traffic to the outside had caught more than it should. The address of a Kubernetes service
 exists nowhere on the network, so to that rule it looked like the internet. The cluster's two internal ranges are allowed on
 the servers now. The kill test's DNS client found this one, after the health check had passed.
+
+## An offline install could never finish
+
+An early offline install had worked, but I made one fix partway through it and didn't repeat it from nothing. When I did, it
+stopped at the first backup because there was no database to back up.
+
+Without internet, the load balancers serve Git to Argo CD over SSH, through an account of its own. The lab's SSH setting lets
+only its main account log in, so Argo CD was refused and never learned what to install. The install had still reported success,
+because nothing checked that Argo CD could read Git.
+
+Now the step that creates the account also allows it to log in. An install ends only when Argo CD has read Git, so a fault like
+this stops it where it happens. I repeated the install from nothing without internet, and it passed the full health check.
 
 ## The tests needed more careful timing
 

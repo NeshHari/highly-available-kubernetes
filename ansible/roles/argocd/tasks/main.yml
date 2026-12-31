@@ -38,3 +38,10 @@
   delay: 2
   until: argocd_config.rc == 0
   no_log: true
+
+# Nothing else gets installed until this works, so a wrong key or an unreachable Git server shows up here.
+- name: Wait until Argo CD has read Git and knows what to install
+  ansible.builtin.command: >-
+    {{ argocd_kubectl }} --namespace=argocd wait --for=condition=ResourcesUpToDate
+    applicationset.argoproj.io/platform --timeout=600s
+  changed_when: false

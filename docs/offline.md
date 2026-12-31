@@ -55,5 +55,6 @@ Time is in the table because servers whose clocks disagree reject each other's c
 The failover tests gave the same results as online. [The numbers are here](../tests/measurements.md#without-internet).
 
 That test ran on seven machines instead of eight, with a single directory server, to stay within the 16 machines that the
-free RHEL subscription allows. I made one fix partway through that install, so an uninterrupted
-run is still to be timed.
+free RHEL subscription allows. I made one fix partway through that install.
+Later I installed all eight machines from nothing, with no fix on the way, and they passed the full health check. The failover
+tests haven't been repeated on those eight yet.
