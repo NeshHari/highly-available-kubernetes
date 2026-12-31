@@ -149,6 +149,7 @@
 .md-typeset .headerlink:is(:hover, :focus) { color: var(--text); }
 .md-typeset p:has(> img) { max-width: none; } /* pictures may be wider than text */
 .md-typeset img { border-radius: 0.5rem; display: block; margin: 1.6em 0; width: 100%; }
+.md-typeset video { aspect-ratio: 4 / 5; border-radius: 0.5rem; display: block; margin: 1.6em 0; width: min(100%, 24rem); }
 [data-md-color-scheme="default"] .md-typeset img { color-scheme: light; }
 [data-md-color-scheme="slate"] .md-typeset img { color-scheme: dark; }
 .md-typeset .diagram-link { display: block; width: fit-content; margin: -1em 0 2em; font-size: 0.75rem; }

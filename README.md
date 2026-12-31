@@ -20,8 +20,13 @@ New logins stop when the PostgreSQL primary dies and resume once a replica takes
 model of the lab where you can switch machines off and watch this happen.
 
 I also cut the primary's server off from the network while it kept running, which is how two databases can end up accepting
-different writes. In [four runs](tests/measurements.md#a-server-cut-off-from-the-network), the old primary confirmed nothing
-after the cut, and last answered as the primary at least 26 seconds before a replica did.
+different writes. In [seven runs](tests/measurements.md#a-server-cut-off-from-the-network), the old primary confirmed nothing
+after the cut, and last answered as the primary 20 to 46 seconds before a replica did. This is one of them, sped up where the
+corner says so:
+
+<p align="center">
+  <img src=".github/split.gif" width="400" alt="A recording of the test. Server 1 loses its network and stops confirming writes. Logins fail until Server 2 takes over 30 seconds later. Afterwards all 1,059 confirmed writes are still there.">
+</p>
 
 The lab can also be built without internet, from one signed file and the RHEL DVD. [One script](https://neshhari.github.io/highly-available-kubernetes/offline/#a-delivery-from-start-to-finish)
 installed all eight machines that way, hardened them, broke them and updated them, without any help from me on the way.

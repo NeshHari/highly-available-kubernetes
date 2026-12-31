@@ -172,6 +172,7 @@ run_failover() {
       [[ $node == "$target" ]] || others="$others $raw.database.$node"
     done
     wait_until 30 "a write to the database" grep -q ' write ok ' "$raw.database.$target"
+    sleep 8 # so that the log also shows how it looks when nothing is wrong
   fi
 
   say "Killing $what"

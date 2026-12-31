@@ -63,18 +63,28 @@ The other two machines were switched off on 31 December, along with one more run
 `./lab failover split` leaves the server with the main database running, but blocks all its traffic except SSH from the Mac.
 Times are in seconds after the cut.
 
-| | Run 1 | Run 2 | Run 3 | Run 4, [offline](#without-internet) |
-|---|---|---|---|---|
-| The old main copy last answered as the main copy | 11.3 | 10.9 | 11.3 | 10.6 |
-| Its PostgreSQL process was gone | 13.0 | 13.1 | 13.3 | Not measured |
-| The next main copy first answered as the main copy | 49.3 | 46.1 | 50.8 | 36.7 |
-| Writes that the old one confirmed after the cut | 0 | 0 | 0 | 0 |
-| Confirmed writes, before and after the cut | 1,015 | 847 | 886 | 883 |
-| Confirmed writes that were lost | 0 | 0 | 0 | 0 |
-| Longest time without a new login | 56 | 56 | 58 | 44 |
+| Run | Old main copy last answered as the main copy | Its PostgreSQL process was gone | Next main copy first answered as the main copy | Longest time without a new login | Confirmed writes, before and after the cut |
+|---|---|---|---|---|---|
+| 1 | 11.3 | 13.0 | 49.3 | 56 | 1,015 |
+| 2 | 10.9 | 13.1 | 46.1 | 56 | 847 |
+| 3 | 11.3 | 13.3 | 50.8 | 58 | 886 |
+| 4, [offline](#without-internet) | 10.6 | Not measured | 36.7 | 44 | 883 |
+| 5, offline | 10.3 | Not measured | 36.0 | 45 | 1,032 |
+| 6, offline | 10.7 | Not measured | 56.4 | 64 | 1,216 |
+| 7, offline | 10.6 | Not measured | 30.5 | 39 | 1,059 |
 
-The first line comes a little too early. The test reaches PostgreSQL through K3s, which stops at about 11 seconds on a server
-that has lost the other two. PostgreSQL itself stopped about 2 seconds later. That second line doesn't come from
+In every run the old main copy confirmed 0 writes after the cut, and 0 confirmed writes were lost.
+
+The next main copy needed between 31 and 56 seconds. I haven't looked for the reason in each run. One that I know of is that the
+server being cut off may also run the Kubernetes controller that notices dead servers, and then
+[another one has to take over first](#where-the-minute-goes).
+
+[Run 7 is recorded](results/split/20261231T114633Z.cast). I had planned to record one run and ended up with three, because a
+label in the view was wrong in runs 5 and 6. The test itself didn't change, and I had settled on publishing run 7 before it
+started.
+
+The first time comes a little too early. The test reaches PostgreSQL through K3s, which stops at about 11 seconds on a server
+that has lost the other two. PostgreSQL itself stopped about 2 seconds later. That second time doesn't come from
 `./lab failover`: it was read from the system log in run 1, and by a separate program that listed the server's processes in
 runs 2 and 3.
 
@@ -176,7 +186,7 @@ Every run is in [tests/results/failover.jsonl](results/failover.jsonl). A few ne
 - The first four lines don't record which server led etcd, so the tables leave them out.
 - The 16-minute outage shows as 117 seconds, because the test stopped measuring after 3 minutes.
 - The 86-second run had another health check running beside it, so the tables leave it out.
-- Four early runs on 19 December, out of 97 in total, counted lost logins: 3, 2, 1 and 13. They most likely come from the
+- Four early runs on 19 December, out of 100 in total, counted lost logins: 3, 2, 1 and 13. They most likely come from the
   test, which didn't wait long enough for slow answers. It now counts "no answer" separately, and no run since has lost any.
 
 The login marks in the picture are in [logins.jsonl](../docs/pictures/logins.jsonl), and
