@@ -98,7 +98,7 @@ Without internet, the load balancers serve Git to Argo CD over SSH, through an a
 only its main account log in, so Argo CD was refused and never learned what to install. The install had still reported success,
 because nothing checked that Argo CD could read Git.
 
-Now the step that creates the account also allows it to log in. An install ends only when Argo CD has read Git, so a fault like
+Now that account may log in too, on the two machines that serve Git. An install ends only when Argo CD has read Git, so a fault like
 this stops it where it happens. The offline test now runs from start to finish as [one script](../tests/airgap.sh), which stops at
 the first problem.
 

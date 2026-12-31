@@ -76,14 +76,16 @@
     regexp: '^#?auth\s+required\s+pam_wheel\.so'
     line: "auth\t\trequired\tpam_wheel.so use_uid group=sugroup"
 
-# The account that Ansible logs in with is the only one that needs SSH. An offline lab adds one more on
-# the load balancers, in the git_mirror role.
-- name: Let only the lab's own account log in over SSH
+# The account that Ansible logs in with is the only one that needs SSH. Without internet, Argo CD also
+# reads Git from the load balancers over SSH. One line names both, because CIS wants exactly one.
+- name: Let only the lab's own accounts log in over SSH
   ansible.builtin.copy:
-    content: "AllowUsers {{ ansible_facts['env']['SUDO_USER'] }}\n"
+    content: "AllowUsers {{ ansible_facts['env']['SUDO_USER'] }}{{ base_git_account }}\n"
     dest: /etc/ssh/sshd_config.d/10-lab.conf
     mode: "0600"
     validate: /usr/sbin/sshd -t -f %s
+  vars:
+    base_git_account: "{{ ' git' if lab_offline_dir | length > 0 and inventory_hostname in groups['loadbalancers'] else '' }}"
   register: base_ssh_access
 
 - name: Apply the SSH setting

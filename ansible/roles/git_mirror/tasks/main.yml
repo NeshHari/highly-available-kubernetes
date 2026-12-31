@@ -45,21 +45,6 @@
     key_options: restrict,command="git-upload-pack '/home/git/{{ git_mirror_name }}.git'"
     exclusive: true
 
-# The base role lets only the lab's own account log in. sshd adds this one to that list.
-- name: Let that account log in over SSH
-  ansible.builtin.copy:
-    content: "AllowUsers git\n"
-    dest: /etc/ssh/sshd_config.d/11-git.conf
-    mode: "0600"
-    validate: /usr/sbin/sshd -t -f %s
-  register: git_mirror_ssh_access
-
-- name: Apply the SSH setting
-  ansible.builtin.systemd_service:
-    name: sshd
-    state: reloaded
-  when: git_mirror_ssh_access is changed # noqa: no-handler
-
 - name: Copy the repository
   ansible.builtin.copy:
     src: "{{ lab_offline_dir }}/repository.bundle"
