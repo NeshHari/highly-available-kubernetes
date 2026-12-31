@@ -19,8 +19,8 @@ A platform engineering project by [Nesh Hari](https://github.com/NeshHari){ rel=
 
 # Switch off a server. Can you still log in?
 
-I built this Keycloak login service on eight RHEL 10 virtual machines with Kubernetes, Ansible and Bash, then switched off six
-of them one at a time.
+I built this Keycloak login service on eight RHEL 10 virtual machines with Kubernetes, Ansible and Bash, then switched off
+each one in turn.
 
 **The final runs lost no confirmed login or write.** New logins paused when the PostgreSQL primary failed.
 
@@ -138,6 +138,18 @@ A short interruption while the shared address moved to the other one.
 ### The server with the PostgreSQL primary stops
 
 New logins paused until a replica could safely take over.
+
+<div class="tape" aria-hidden="true"><i style="flex-grow:14"></i><i class="no" style="flex-grow:16"></i><i style="flex-grow:10"></i></div>
+
+</section>
+
+<section class="run" markdown>
+
+### The PostgreSQL primary is cut off from the network
+
+It kept running but confirmed nothing more, and stopped by itself before a replica took over. New logins paused, as above.
+
+[How I checked for two primaries](failures.md#when-the-network-splits)
 
 <div class="tape" aria-hidden="true"><i style="flex-grow:14"></i><i class="no" style="flex-grow:16"></i><i style="flex-grow:10"></i></div>
 
@@ -386,7 +398,7 @@ One signed file and the RHEL DVD replace the registries, GitHub and time servers
 <div class="body" markdown>
 
 The tests show how the software recovers when a machine stops. I ran most failures one to three times, with all eight virtual
-machines on one laptop and one backup server. Failing hardware and a split network are outside what I tested.
+machines on one laptop and one backup server. I didn't test failing hardware, slow disks or an unreliable network.
 
 [All the raw results](../tests/measurements.md)
 

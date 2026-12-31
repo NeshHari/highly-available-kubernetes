@@ -12,12 +12,16 @@
 </a>
 
 A Keycloak login service on eight RHEL 10 virtual machines, built by [Nesh Hari](https://github.com/NeshHari) with Kubernetes,
-Ansible and Bash. I switched off six of the eight one at a time while test clients kept logging in, then checked every login
-and write that had been confirmed. The final runs lost none. Four earlier runs counted lost logins, and the
+Ansible and Bash. I switched off each of the eight in turn while test clients kept logging in, then checked every login and
+write that had been confirmed. The final runs lost none. Four earlier runs counted lost logins, and the
 [measurements](tests/measurements.md#about-the-numbers) say why.
 
 New logins stop when the PostgreSQL primary dies and resume once a replica takes over. The [website](https://neshhari.github.io/highly-available-kubernetes/) has a 3D
 model of the lab where you can switch machines off and watch this happen.
+
+I also cut the primary's server off from the network while it kept running, which is how two databases can end up accepting
+different writes. In [three runs](tests/measurements.md#a-server-cut-off-from-the-network), the old primary confirmed nothing
+after the cut and had stopped more than 30 seconds before a replica took over.
 
 ## How it's built
 
@@ -51,6 +55,7 @@ before each command.
 ./lab provision   # build everything with Ansible
 ./lab verify      # is it healthy, redundant and backed up?
 ./lab failover lb database directory   # now break it
+./lab failover split                   # cut the main database off from the network
 ```
 
 Argo CD also needs a Git key. The [full instructions](https://neshhari.github.io/highly-available-kubernetes/run-it/) cover that and the rest of the setup.
@@ -58,7 +63,7 @@ Argo CD also needs a Git key. The [full instructions](https://neshhari.github.io
 ## What the tests cover
 
 The tests show how the software recovers when a machine stops. I ran most failures one to three times, with all eight machines
-on one laptop and one backup server. Failing hardware and a split network are outside what I tested. The raw times are in
+on one laptop and one backup server. I didn't test failing hardware, slow disks or an unreliable network. The raw times are in
 [tests/measurements.md](tests/measurements.md).
 
 ## Read more

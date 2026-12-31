@@ -70,6 +70,16 @@ for want in '"killed":"lb1"' '"outage_ms_max":2400' '"dns_outage_ms_max":50' '"w
   [[ $result == *"$want"* ]] || fail "expected $want in: $result"
 done
 [[ $(wc -l <"$sandbox/tests/results/failover.jsonl") -eq 1 ]] || fail "the result was not recorded once"
+# While a server is cut off, the next main copy may only start once the old one has stopped. Here it
+# starts 300 ms too early, and the old one confirms a write after that. What the old one says after
+# the network is back doesn't count as an overlap.
+printf '%s\n' '900 950 role primary' '1000 1050 write ok a' '1900 2000 role primary' '2000 2050 write ok b' \
+  '9500 9600 role replica' >"$sandbox/old"
+printf '%s\n' '900 950 role replica' '1700 1750 role primary' >"$sandbox/next"
+printf '%s\n' '900 950 role replica' '1800 1850 role replica' >"$sandbox/other"
+[[ $(two_primaries 1000 9000 "$sandbox/old" "$sandbox/other" "$sandbox/next") == '1000 700 1' ]] || fail "missed two main copies at once"
+if two_primaries 1000 9000 "$sandbox/old" "$sandbox/other" >/dev/null; then fail "saw a takeover that never happened"; fi
+
 # Fix only what failed, and respect the exceptions for each kind of machine.
 mkdir -p "$sandbox/hardening" "$sandbox/scans/test"
 printf '%s\n' '# reason' 'all skip_everywhere' 'servers skip_servers' 'containers skip_containers' >"$sandbox/hardening/exceptions.txt"

@@ -49,6 +49,37 @@ more run of each gave about the same times. Again, nothing was lost.
 | The server with the main database | 0.6 s | 44 s | 44 s | 44 s |
 | The server with the main database, also leading etcd | 1.6 s | 59 s | 60 s | 61 s |
 
+The other two machines were switched off on 31 December, along with one more run of the main database. Again, nothing was lost.
+
+| What was killed | Kubernetes API | New logins | Staff logins | Users already signed in |
+|---|---|---|---|---|
+| The second directory server | None | 0.1 s | 1.6 s | 0.3 s |
+| The backup server | None | 0.1 s | 0.3 s | 0.3 s |
+| The server with the main database | 0.6 s | 56 s | 56 s | 56 s |
+
+## A server cut off from the network
+
+`./lab failover split` leaves the server with the main database running, but blocks all its traffic except SSH from the Mac.
+Times are in seconds after the cut.
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| The old main copy last answered as the main copy | 11.3 | 10.9 | 11.3 |
+| Its PostgreSQL process was gone | 13.0 | 13.1 | 13.3 |
+| The next main copy first answered as the main copy | 49.3 | 46.1 | 50.8 |
+| Writes that the old one confirmed after the cut | 0 | 0 | 0 |
+| Confirmed writes, before and after the cut | 1,015 | 847 | 886 |
+| Confirmed writes that were lost | 0 | 0 | 0 |
+| Longest time without a new login | 56 | 56 | 58 |
+
+The first line comes a little too early. The test reaches PostgreSQL through K3s, which stops at about 11 seconds on a server
+that has lost the other two. PostgreSQL itself stopped about 2 seconds later. That second line doesn't come from
+`./lab failover`: it was read from the system log in run 1, and by a separate program that listed the server's processes in
+runs 2 and 3.
+
+The log doesn't say what made PostgreSQL stop. It shut down cleanly, and CloudNativePG is built to stop a main copy that can
+reach neither Kubernetes nor the other copies. But K3s stopped just before it, so that may have played a part.
+
 ## Where the minute goes
 
 These times come from the logs of the 60-second run, in which `cp3` was killed at about 13:25:10:
@@ -129,9 +160,8 @@ Every run is in [tests/results/failover.jsonl](results/failover.jsonl). A few ne
 - The first four lines don't record which server led etcd, so the tables leave them out.
 - The 16-minute outage shows as 117 seconds, because the test stopped measuring after 3 minutes.
 - The 86-second run had another health check running beside it, so the tables leave it out.
-- Four early runs on 19 December, out of 88 in total, counted lost logins: 3, 2, 1 and 13. They most likely come from the
+- Four early runs on 19 December, out of 94 in total, counted lost logins: 3, 2, 1 and 13. They most likely come from the
   test, which didn't wait long enough for slow answers. It now counts "no answer" separately, and no run since has lost any.
-- The backup server and the second directory server were never switched off in these tests.
 
 The login marks in the picture are in [logins.jsonl](../docs/pictures/logins.jsonl), and
 [draw.py](../docs/pictures/draw.py) turns them into the picture.

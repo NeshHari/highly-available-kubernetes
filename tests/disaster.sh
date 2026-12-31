@@ -13,12 +13,6 @@ stop_timer() { # sets ELAPSED, unless the Mac slept and the result means nothing
   ((WALL - wall - ELAPSED < 2000)) || die "the Mac slept during the test, so there is no result; run it again"
 }
 
-# Runs SQL from stdin on the main copy of the login database.
-sql() {
-  on "${1:-cp1}" sudo /usr/local/bin/k3s kubectl --namespace=keycloak exec --stdin service/login-db-rw \
-    --container=postgres -- psql --quiet --tuples-only --no-align --set=ON_ERROR_STOP=1 keycloak
-}
-
 # Reads all the output before judging it. "grep -q" would stop at the first good login, and cutting
 # the test off like that counts as a failure.
 login_works() {

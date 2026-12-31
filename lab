@@ -329,12 +329,12 @@ cmd_gitkey() { # Let Argo CD read this repo on GitHub, and only read it
   fi
 }
 
-cmd_failover() { # Kill parts in turn and measure each outage: lb, haproxy, leader, follower, database, directory, cp1-3
+cmd_failover() { # Kill parts in turn and measure each outage: lb, haproxy, leader, follower, database, split, directory, backup, cp1-3
   local target
-  [[ $# -gt 0 ]] || die "usage: ./lab failover lb|haproxy|leader|follower|database|directory|cp1|dc1..."
+  [[ $# -gt 0 ]] || die "usage: ./lab failover lb|haproxy|leader|follower|database|split|directory|backup|cp1|dc1..."
   for target in "$@"; do
-    [[ $target =~ ^(cp[123]|dc[12]|lb[12]?|haproxy|leader|follower|database|directory)$ ]] ||
-      die "cannot fail $target; choose lb, haproxy, leader, follower, database, directory or a machine"
+    [[ $target =~ ^(cp[123]|dc[12]|lb[12]?|haproxy|leader|follower|database|split|directory|backup)$ ]] ||
+      die "cannot fail $target; choose lb, haproxy, leader, follower, database, split, directory, backup or a machine"
   done
   # shellcheck source=tests/failover.sh
   source "$ROOT/tests/failover.sh"

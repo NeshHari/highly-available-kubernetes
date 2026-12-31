@@ -16,6 +16,8 @@ before it changes anything, so three copies survive the loss of one.
 
 **Failover.** Moving a job from a dead machine to a working one.
 
+**Fencing.** Cutting the power of a server that can't be reached, so that it certainly does nothing more.
+
 **GitOps.** Git says what should be running, and a program makes it so. Nobody changes the cluster by hand.
 
 **Hardening.** Switching off what isn't needed and tightening what is.

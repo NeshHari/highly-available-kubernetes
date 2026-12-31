@@ -1,7 +1,6 @@
 # When something dies
 
-I switched off six of the eight machines, one at a time: both load balancers, all three Kubernetes servers and one directory
-server. The final runs lost no confirmed login or write. New logins paused when the server running the PostgreSQL
+I switched off each of the eight machines in turn. The final runs lost no confirmed login or write. New logins paused when the server running the PostgreSQL
 primary stopped, because [a replica waits before it takes over](#why-the-database-waits).
 
 `./lab failover` stops a virtual machine without warning. On a surviving machine, six clients each repeat one job and record
@@ -23,6 +22,7 @@ Afterwards, every login and every write that was confirmed is checked again, to 
 | A directory server | The load balancers stop asking it, and the other one answers | At most one slow login |
 | The active load balancer | The other one takes the shared address | A short interruption |
 | Only the HAProxy program | Keepalived notices, and gives the address away | The same |
+| The backup server | Nothing. New backups wait until it is back | Nothing |
 | A server with no special job | Nothing needs to. The other two already run every part | Next to nothing |
 | The server leading etcd | The other two choose a new leader | Changes to Kubernetes pause briefly |
 | The server hosting the PostgreSQL primary | A replica, once it is safe | Logins pause until then |
@@ -44,6 +44,31 @@ Most of the pause is this waiting. Shorter limits cut it, but they also made a h
 
 If the dead server also ran one of Kubernetes' own controllers, a new controller has to wait in the same way and take over
 first. That makes the pause longer.
+
+## When the network splits
+
+A machine that has lost power can't do any harm. One that is only cut off is still running, and may still think that it has the
+main database. If it went on accepting writes after a replica took over, there would be two different versions of the data. This
+is called split-brain.
+
+`./lab failover split` creates that situation. It blocks all traffic between the primary's server and the other machines, but
+leaves the server running. SSH from the Mac still gets in, so the test can ask each copy of the database, on its own server,
+whether it is the primary. It also keeps trying to write to each one.
+
+I ran it three times, and each run went the same way:
+
+1. The cut-off primary confirmed no more writes, because a write needs a second server and it could reach none.
+2. It shut down cleanly within about 13 seconds.
+3. For more than 30 seconds there was no primary at all, and nobody could log in.
+4. A replica took over, and logins came back.
+5. When the network was repaired, the old primary threw away what it had never confirmed (`pg_rewind`) and carried on as a
+   replica.
+
+At no point did two copies confirm writes, and all the confirmed writes were still there afterwards.
+
+This lab has no fencing, which means cutting the power of a server that nobody can reach. It relies on the old primary to stop
+by itself, and on the rule that a write needs two servers. If the old primary hangs and can't stop itself, only that rule is
+left to protect the data.
 
 ## What testing improved
 

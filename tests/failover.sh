@@ -43,6 +43,7 @@ node_recovered() {
   case $1 in
     lb*) on "$1" systemctl is-active haproxy keepalived ;;
     dc*) on "$1" systemctl is-active directory ;;
+    backup) on "$1" systemctl is-active seaweedfs ;;
     *) on "$1" sudo /usr/local/bin/k3s kubectl --server=https://127.0.0.1:6443 get --raw /readyz ;;
   esac
 }
@@ -71,10 +72,63 @@ database_server() {
   echo "${host#"lima-$LAB_PREFIX-"}"
 }
 
+# Cuts a server off from every other machine. It keeps running and doesn't know why nobody answers.
+# Only SSH still gets in, so the test can watch it. Prints the server's own time in ms.
+cut_off() {
+  on "$1" sudo bash -s -- "$2" <<'EOF'
+set -e
+card=$(ip -4 route show default | awk '{ print $5; exit }')
+nft -f - <<RULES
+table inet split {
+  chain arriving {
+    type filter hook prerouting priority raw
+    iifname "$card" meta l4proto != tcp drop
+    iifname "$card" tcp dport != 22 drop
+  }
+  chain leaving {
+    type filter hook postrouting priority 300
+    oifname "$card" meta l4proto != tcp drop
+    oifname "$card" tcp sport != 22 drop
+  }
+}
+RULES
+date +%s%3N
+# Heals by itself if the test dies halfway.
+systemd-run --quiet --collect --unit=split-heal --on-active="$1" nft delete table inet split
+EOF
+}
+
+reconnect() { on "$1" 'sudo systemctl stop split-heal.timer; sudo nft delete table inet split'; }
+
+# Compares what the copies of the database said about themselves while one of them was cut off.
+# Prints how long after the cut, in ms, the old main copy still called itself that and when the next
+# one first did, then how many writes the old one confirmed after that. Every attempt has a start and
+# an end. This uses the end for the old copy and the start for the new, so doubt counts as overlap.
+two_primaries() { # two_primaries CUT_AT HEALED_AT OLD_LOG OTHER_LOG...
+  awk -v cut="$1" -v healed="$2" '
+    FNR == 1 { file++ }
+    file == 1 && $3 == "role" && $4 == "primary" && $1 < healed { old = $2 }
+    file == 1 && $3 == "write" && $4 == "ok" { confirmed[$2]++ }
+    file > 1 && $3 == "role" && $4 == "primary" && $1 > cut && (!new || $1 < new) { new = $1 }
+    END {
+      if (!old || !new) exit 1
+      for (at in confirmed) if (at + 0 >= new) both += confirmed[at]
+      print old - cut, new - cut, both + 0
+    }' "${@:3}"
+}
+
+# Runs SQL from stdin on the main copy of the login database.
+sql() {
+  on "${1:-cp1}" sudo /usr/local/bin/k3s kubectl --namespace=keycloak exec --stdin service/login-db-rw \
+    --container=postgres -- psql --quiet --tuples-only --no-align --set=ON_ERROR_STOP=1 keycloak
+}
+
 run_failover() {
   local target=$1 what=$1 observer=cp1 leader=false database=false recovered=true crashed=false
   local raw kind probe probes='' gaps='' api dns web login session directory address counts numbers
   local max_seconds=${FAILOVER_MAX_SECONDS:-180}
+  local split=false node others='' watchers='' cut_at healed_at old_until new_from both split_numbers=''
+  if [[ $target == split ]]; then split=true target=database; fi
   if [[ $target == lb || $target == haproxy ]]; then
     target=$(vip_holder) || die "no load balancer holds $LAB_VIP"
   fi
@@ -83,7 +137,7 @@ run_failover() {
   fi
   if [[ $target == database ]]; then target=$(database_server cp1); fi
   if [[ $target == directory ]]; then target=dc1; fi # both do the same work
-  if [[ $what == haproxy ]]; then what="haproxy on $target"; else what=$target; fi
+  case $what in haproxy) what="haproxy on $target" ;; split) what="network of $target" ;; *) what=$target ;; esac
   if [[ $target == cp* ]] && is_etcd_leader "$target"; then leader=true; fi
   if [[ $target == cp* && $(database_server cp1) == "$target" ]]; then database=true; fi
   if [[ $target == cp1 ]]; then observer=cp2; fi
@@ -100,9 +154,21 @@ run_failover() {
     probes="$probes $!"
   done
   wait_until 30 "the probes" probes_started "$raw"
+  if [[ $split == true ]]; then
+    say "Asking every copy of the database, on its own server, whether it takes writes"
+    sql "$observer" <<<'drop table if exists split_test; create table split_test (id text primary key)'
+    for node in $CPS; do
+      on "$node" sudo bash -s -- $((max_seconds + 180)) <"$ROOT/tests/probe_database.sh" >"$raw.database.$node" &
+      watchers="$watchers $!"
+      [[ $node == "$target" ]] || others="$others $raw.database.$node"
+    done
+    wait_until 30 "a write to the database" grep -q ' write ok ' "$raw.database.$target"
+  fi
 
   say "Killing $what"
-  if [[ $what == haproxy* ]]; then
+  if [[ $split == true ]]; then
+    cut_at=$(cut_off "$target" $((max_seconds + 60))) || die "could not cut $target off"
+  elif [[ $what == haproxy* ]]; then
     on "$target" sudo systemctl kill --signal=KILL haproxy \; sudo systemctl stop haproxy
   else
     limactl stop --force "$(vm "$target")" >/dev/null 2>&1
@@ -111,13 +177,29 @@ run_failover() {
   for probe in $probes; do wait "$probe" || crashed=true; done
 
   say "Bringing $what back"
-  if [[ $what == haproxy* ]]; then
+  if [[ $split == true ]]; then
+    healed_at=$(on "$target" date +%s%3N)
+    reconnect "$target"
+  elif [[ $what == haproxy* ]]; then
     on "$target" sudo systemctl start haproxy
   else
     limactl start --tty=false "$(vm "$target")" >/dev/null 2>&1
   fi
   wait_until 300 "$target to recover" node_recovered "$target"
   [[ $crashed == false ]] || die "a probe stopped early; see $raw.*"
+  if [[ $split == true ]]; then
+    sleep "${SPLIT_SETTLE:-30}" # the old main copy must also behave once it is back
+    for node in $CPS; do on "$node" sudo touch /run/split-stop; done
+    for probe in $watchers; do wait "$probe" || die "a database probe stopped early; see $raw.*"; done
+    # shellcheck disable=SC2086 # a list of files
+    read -r old_until new_from both < <(two_primaries "$cut_at" "$healed_at" "$raw.database.$target" $others) ||
+      die "no other copy took over; see $raw.database.*"
+    awk '$3 == "write" && $4 == "ok" { print $5 }' "$raw.database."* | LC_ALL=C sort >"$raw.confirmed"
+    sql "$observer" <<<'select id from split_test' | LC_ALL=C sort >"$raw.kept"
+    split_numbers=$(printf ',"old_primary_until_ms":%d,"new_primary_from_ms":%d,"writes_confirmed_by_both":%d,"confirmed_database_writes":%d,"lost_database_writes":%d' \
+      "$old_until" "$new_from" "$both" "$(wc -l <"$raw.confirmed")" "$(LC_ALL=C comm -23 "$raw.confirmed" "$raw.kept" | wc -l)")
+    sql "$observer" <<<'drop table split_test'
+  fi
 
   for kind in $PROBES; do [[ $(grep -E ' (ok|fail)' "$raw.$kind" | tail -n 1) == *" ok"* ]] || recovered=false; done
   for kind in $PROBES; do
@@ -127,9 +209,11 @@ run_failover() {
   counts=$(awk '{ n[$2]++ } END { printf "\"failed_writes\":%d,\"lost_writes\":%d", n["fail"], n["lost"] }' "$raw.api")
   counts="$counts,$(awk '{ n[$2]++ } END { printf "\"failed_logins\":%d,\"lost_logins\":%d,\"unchecked_logins\":%d", n["fail"], n["lost"], n["unchecked"] }' "$raw.login")"
   counts="$counts,$(awk '{ n[$2]++ } END { printf "\"failed_directory_logins\":%d,\"lost_directory_logins\":%d,\"unchecked_directory_logins\":%d", n["fail"], n["lost"], n["unchecked"] }' "$raw.directory")"
-  numbers="\"outage_ms_max\":$api,\"dns_outage_ms_max\":$dns,\"web_outage_ms_max\":$web,\"login_outage_ms_max\":$login,\"session_outage_ms_max\":$session,\"directory_outage_ms_max\":$directory,\"recovered\":$recovered,$counts"
+  numbers="\"outage_ms_max\":$api,\"dns_outage_ms_max\":$dns,\"web_outage_ms_max\":$web,\"login_outage_ms_max\":$login,\"session_outage_ms_max\":$session,\"directory_outage_ms_max\":$directory,\"recovered\":$recovered,$counts$split_numbers"
   printf '{"date":"%s","killed":"%s","etcd_leader":%s,"database_primary":%s,"settings":"%s","os":"%s","k3s":"%s",%s}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$what" "$leader" "$database" "${FAILOVER_LABEL:-}" "$LAB_OS" "$K3S_VERSION" "$numbers" |
     tee -a "$ROOT/tests/results/failover.jsonl"
+  [[ $split_numbers != *'"writes_confirmed_by_both":'[1-9]* && $split_numbers != *'"lost_database_writes":'[1-9]* ]] ||
+    die "the two sides disagreed about a write; see $raw.*"
   [[ $recovered == true ]] || die "something was still failing when the test ended; see $raw.*"
 }
