@@ -70,3 +70,5 @@
           passed: "{{ scan_outcomes | select('eq', 'pass') | length }}"
           failed: "{{ scan_outcomes | select('eq', 'fail') | length }}"
           errors: "{{ scan_outcomes | select('in', ['error', 'unknown']) | length }}"
+          failed_rules: "{{ scan_run.stdout | regex_findall(scan_failed) | sort }}"
+        scan_failed: '(?m)^Rule\s+\S*content_rule_(\S+)\s*\n(?:Ident.*\n)*Result\s+fail\b'

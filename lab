@@ -263,7 +263,15 @@ cmd_scan() { # Check every machine against a security guide: ./lab scan NAME
   serve_dvd
   SCAN_LABEL=$1 SCAN_PROFILE=$SCAN_PROFILE play scan "${@:2}"
   say "Reports are in $STATE/scans/$1"
+  local node rules
+  for node in $LBS $CPS $STORES $DIRS; do
+    [[ -f $STATE/scans/$1/$(vm "$node").txt ]] || continue
+    rules=$(unexplained "$node" "$1")
+    [[ -z $rules ]] || say "Failed on $(vm "$node"), with no reason in hardening/exceptions.txt: $rules"
+  done
 }
+
+unexplained() { rules_to_fix "$1" "$2" | tr ',' ' '; } # unexplained NODE SCAN: failed rules that exceptions.txt doesn't mention
 
 rules_to_fix() { # rules_to_fix NODE SCAN: the rules that failed, without our exceptions, joined by commas
   local scope=all

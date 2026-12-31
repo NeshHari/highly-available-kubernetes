@@ -77,7 +77,9 @@ printf '%s\n' '900 950 role primary' '1000 1050 write ok a' '1900 2000 role prim
   '9500 9600 role replica' >"$sandbox/old"
 printf '%s\n' '900 950 role replica' '1700 1750 role primary' >"$sandbox/next"
 printf '%s\n' '900 950 role replica' '1800 1850 role replica' >"$sandbox/other"
-[[ $(two_primaries 1000 9000 "$sandbox/old" "$sandbox/other" "$sandbox/next") == '1000 700 1' ]] || fail "missed two main copies at once"
+[[ $(two_primaries 1000 9000 "$sandbox/old" "$sandbox/other" "$sandbox/next") == '1000 700 1 1' ]] || fail "missed two main copies at once"
+for node in $CPS; do cp "$sandbox/old" "$sandbox/raw.database.$node"; done
+[[ $(split_log 1000 9000 "$sandbox/raw") == *$'\n-100 -50 cp1 role primary\n'*$'\n1000 1050 cp3 write ok b\n'* ]] || fail "put the logs together wrongly"
 if two_primaries 1000 9000 "$sandbox/old" "$sandbox/other" >/dev/null; then fail "saw a takeover that never happened"; fi
 
 # Fix only what failed, and respect the exceptions for each kind of machine.
@@ -89,4 +91,5 @@ done | tee "$sandbox/scans/test/hap-cp1.txt" "$sandbox/scans/test/hap-dc1.txt" >
 [[ $(rules_to_fix cp1 test) == fixable,other ]] || fail "wrong rules for a server: $(rules_to_fix cp1 test)"
 [[ $(rules_to_fix dc1 test) == fixable,skip_servers,other ]] || fail "wrong rules for a directory server: $(rules_to_fix dc1 test)"
 [[ $(rules_to_fix lb1 test) == fixable,skip_servers,skip_containers,other ]] || fail "wrong rules for a load balancer: $(rules_to_fix lb1 test)"
+[[ $(unexplained cp1 test) == 'fixable other' ]] || fail "wrong list of rules without a reason: $(unexplained cp1 test)"
 echo "all self-tests passed"

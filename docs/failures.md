@@ -13,7 +13,8 @@ every attempt:
 - Log in as a member of staff, whose account is in the directory
 - Keep 12 signed-in users busy
 
-Afterwards, every login and every write that was confirmed is checked again, to see if any got lost.
+Afterwards, every confirmed login is used again, to see if any got lost. The client that writes to Kubernetes counts upwards, so
+after each failure it checks that the count hasn't gone back.
 
 ## What takes over
 

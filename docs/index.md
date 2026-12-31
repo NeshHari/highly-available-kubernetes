@@ -95,8 +95,8 @@ After the restore, users could log in again. Changes that hadn’t reached the b
 
 ## What users saw { #test-results }
 
-Test clients kept logging in while I stopped one machine at a time. Afterwards I checked every login and write that had
-been confirmed. The final runs lost none, and [four earlier ones](../tests/measurements.md#about-the-numbers) are explained.
+Test clients kept logging in and writing while I stopped one machine at a time. Afterwards I checked that every confirmed login
+and the newest confirmed write were still there. The final runs lost none, and [four earlier ones](../tests/measurements.md#about-the-numbers) are explained.
 
 [How the tests work](failures.md)
 

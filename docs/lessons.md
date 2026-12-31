@@ -99,7 +99,8 @@ only its main account log in, so Argo CD was refused and never learned what to i
 because nothing checked that Argo CD could read Git.
 
 Now the step that creates the account also allows it to log in. An install ends only when Argo CD has read Git, so a fault like
-this stops it where it happens. I repeated the install from nothing without internet, and it passed the full health check.
+this stops it where it happens. The offline test now runs from start to finish as [one script](../tests/airgap.sh), which stops at
+the first problem.
 
 ## The tests needed more careful timing
 

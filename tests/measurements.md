@@ -14,8 +14,9 @@ Meanwhile, six clients on a surviving machine each repeat one job, and write dow
 - Keep 12 signed-in users busy
 
 The outage is the longest time between two successes of the same client. That is stricter than counting errors, because a
-request that hangs for ten seconds and then works is an outage too. Afterwards, every login and every write that was
-confirmed is checked again, to see if any got lost.
+request that hangs for ten seconds and then works is an outage too. Afterwards, every confirmed login is used again, to see if
+any got lost. The client that writes to Kubernetes counts upwards, so after each failure it checks that the count hasn't gone
+back.
 
 ![Strips of login attempts around the moment each machine was killed](../docs/pictures/logins.svg)
 
@@ -79,6 +80,10 @@ runs 2 and 3.
 
 The log doesn't say what made PostgreSQL stop. It shut down cleanly, and CloudNativePG is built to stop a main copy that can
 reach neither Kubernetes nor the other copies. But K3s stopped just before it, so that may have played a part.
+
+Everything that the three copies said, before, during and after each cut, is in [tests/results/split](results/split). The cut-off
+copy was last asked to write at about 8 seconds and gave no answer until 10. After that the test could no longer reach it, so
+nobody asked it to write in its last 3 seconds.
 
 ## Where the minute goes
 

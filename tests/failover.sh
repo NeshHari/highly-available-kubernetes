@@ -102,19 +102,28 @@ reconnect() { on "$1" 'sudo systemctl stop split-heal.timer; sudo nft delete tab
 
 # Compares what the copies of the database said about themselves while one of them was cut off.
 # Prints how long after the cut, in ms, the old main copy still called itself that and when the next
-# one first did, then how many writes the old one confirmed after that. Every attempt has a start and
-# an end. This uses the end for the old copy and the start for the new, so doubt counts as overlap.
+# one first did, then how many writes the old one confirmed after that, and how many that it was asked for
+# after the cut. Every attempt has a start and an end. This uses the end for the old copy and the start for
+# the new, so doubt counts as overlap.
 two_primaries() { # two_primaries CUT_AT HEALED_AT OLD_LOG OTHER_LOG...
   awk -v cut="$1" -v healed="$2" '
     FNR == 1 { file++ }
     file == 1 && $3 == "role" && $4 == "primary" && $1 < healed { old = $2 }
-    file == 1 && $3 == "write" && $4 == "ok" { confirmed[$2]++ }
+    file == 1 && $3 == "write" && $4 == "ok" { confirmed[$2]++; if ($1 > cut && $1 < healed) alone++ }
     file > 1 && $3 == "role" && $4 == "primary" && $1 > cut && (!new || $1 < new) { new = $1 }
     END {
       if (!old || !new) exit 1
       for (at in confirmed) if (at + 0 >= new) both += confirmed[at]
-      print old - cut, new - cut, both + 0
+      print old - cut, new - cut, both + 0, alone + 0
     }' "${@:3}"
+}
+
+# Puts the logs of all three copies together, in ms before and after the cut, for tests/results/split.
+split_log() { # split_log CUT_AT HEALED_AT RAW
+  local node
+  echo "# start end server what result, in ms after the cut. The network was repaired at $(($2 - $1))."
+  for node in $CPS; do sed "s/^[0-9]* [0-9]*/& $node/" "$3.database.$node"; done |
+    awk -v cut="$1" -v healed="$2" '$2 > cut - 5000 && $1 < healed + 10000 { $1 -= cut; $2 -= cut; print }' | sort -n
 }
 
 # Runs SQL from stdin on the main copy of the login database.
@@ -127,7 +136,7 @@ run_failover() {
   local target=$1 what=$1 observer=cp1 leader=false database=false recovered=true crashed=false
   local raw kind probe probes='' gaps='' api dns web login session directory address counts numbers
   local max_seconds=${FAILOVER_MAX_SECONDS:-180}
-  local split=false node others='' watchers='' cut_at healed_at old_until new_from both split_numbers=''
+  local split=false node others='' watchers='' cut_at healed_at old_until new_from both alone split_numbers=''
   if [[ $target == split ]]; then split=true target=database; fi
   if [[ $target == lb || $target == haproxy ]]; then
     target=$(vip_holder) || die "no load balancer holds $LAB_VIP"
@@ -192,13 +201,15 @@ run_failover() {
     for node in $CPS; do on "$node" sudo touch /run/split-stop; done
     for probe in $watchers; do wait "$probe" || die "a database probe stopped early; see $raw.*"; done
     # shellcheck disable=SC2086 # a list of files
-    read -r old_until new_from both < <(two_primaries "$cut_at" "$healed_at" "$raw.database.$target" $others) ||
+    read -r old_until new_from both alone < <(two_primaries "$cut_at" "$healed_at" "$raw.database.$target" $others) ||
       die "no other copy took over; see $raw.database.*"
     awk '$3 == "write" && $4 == "ok" { print $5 }' "$raw.database."* | LC_ALL=C sort >"$raw.confirmed"
     sql "$observer" <<<'select id from split_test' | LC_ALL=C sort >"$raw.kept"
-    split_numbers=$(printf ',"old_primary_until_ms":%d,"new_primary_from_ms":%d,"writes_confirmed_by_both":%d,"confirmed_database_writes":%d,"lost_database_writes":%d' \
-      "$old_until" "$new_from" "$both" "$(wc -l <"$raw.confirmed")" "$(LC_ALL=C comm -23 "$raw.confirmed" "$raw.kept" | wc -l)")
+    split_numbers=$(printf ',"old_primary_until_ms":%d,"new_primary_from_ms":%d,"writes_confirmed_by_both":%d,"writes_confirmed_after_cut":%d,"confirmed_database_writes":%d,"lost_database_writes":%d' \
+      "$old_until" "$new_from" "$both" "$alone" "$(wc -l <"$raw.confirmed")" "$(LC_ALL=C comm -23 "$raw.confirmed" "$raw.kept" | wc -l)")
     sql "$observer" <<<'drop table split_test'
+    mkdir -p "$ROOT/tests/results/split"
+    split_log "$cut_at" "$healed_at" "$raw" >"$ROOT/tests/results/split/$(date -u +%Y%m%dT%H%M%SZ)-$target.txt"
   fi
 
   for kind in $PROBES; do [[ $(grep -E ' (ok|fail)' "$raw.$kind" | tail -n 1) == *" ok"* ]] || recovered=false; done
@@ -213,7 +224,7 @@ run_failover() {
   printf '{"date":"%s","killed":"%s","etcd_leader":%s,"database_primary":%s,"settings":"%s","os":"%s","k3s":"%s",%s}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$what" "$leader" "$database" "${FAILOVER_LABEL:-}" "$LAB_OS" "$K3S_VERSION" "$numbers" |
     tee -a "$ROOT/tests/results/failover.jsonl"
-  [[ $split_numbers != *'"writes_confirmed_by_both":'[1-9]* && $split_numbers != *'"lost_database_writes":'[1-9]* ]] ||
+  [[ $split_numbers != *'"writes_confirmed_by_both":'[1-9]* && $split_numbers != *'"writes_confirmed_after_cut":'[1-9]* && $split_numbers != *'"lost_database_writes":'[1-9]* ]] ||
     die "the two sides disagreed about a write; see $raw.*"
   [[ $recovered == true ]] || die "something was still failing when the test ended; see $raw.*"
 }
