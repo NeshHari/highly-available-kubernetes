@@ -50,11 +50,27 @@ can use a connection that happens to be there. `./lab verify` tries to reach the
 
 Time is in the table because servers whose clocks disagree reject each other's certificates, and then nothing works.
 
-## Failover without internet
+## A delivery, from start to finish
 
-The failover tests gave the same results as online. [The numbers are here](../tests/measurements.md#without-internet).
+[One script](../tests/airgap.sh) rehearses a whole delivery and stops at the first problem. On 31 December it reached the end by
+itself in 72 minutes, 49 of which went into hardening one machine after another.
 
-That test ran on seven machines instead of eight, with a single directory server, to stay within the 16 machines that the
-free RHEL subscription allows. I made one fix partway through that install.
-Later I installed all eight machines from nothing, with no fix on the way, and they passed the full health check. The failover
-tests haven't been repeated on those eight yet.
+| Step | Result |
+|---|---|
+| Install | Eight machines built from nothing, with the signed file and the RHEL DVD. Every image that ran was one that the file had pinned |
+| Harden | 368 to 378 of 397 CIS Level 2 checks passed on each machine, up from 197 to 201. Each rule that still failed has [a written reason](../hardening/exceptions.txt) |
+| Break | I switched off the load balancer, then the main database, then cut the main database off from the network. No confirmed write or login was lost |
+| Update | A second signed file brought a newer Keycloak, and the full health check passed again |
+| Go back | The first file was refused, because it was older than what was installed |
+| Check | Every machine tried to reach the internet, and its firewall refused |
+
+It was the third try. The first one found [a rule that blocked Argo CD](lessons.md#an-offline-install-could-never-finish), and
+the second a mistake in the script itself. [Every step of all three](../tests/results/airgap.jsonl) is recorded, with its time.
+
+Logins were back after 64 seconds when the server with the main database died, and after 44 when it was cut off.
+[The other numbers are here](../tests/measurements.md#without-internet).
+
+## What still needs the internet
+
+The operator's own computer does. `./lab setup` downloads Ansible and a few Python packages, which aren't in the signed file. A
+site without any connection would need those carried in as well.

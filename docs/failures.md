@@ -56,11 +56,11 @@ is called split-brain.
 leaves the server running. SSH from the Mac still gets in, so the test can ask each copy of the database, on its own server,
 whether it is the primary. It also keeps trying to write to each one.
 
-I ran it three times, and each run went the same way:
+I ran it four times, one of them [without internet](offline.md), and each run went the same way:
 
 1. The cut-off primary confirmed no more writes, because a write needs a second server and it could reach none.
-2. It shut down cleanly within about 13 seconds.
-3. For more than 30 seconds there was no primary at all, and nobody could log in.
+2. It shut down cleanly. In the three runs where I measured that, it took about 13 seconds.
+3. For 26 to 40 seconds no copy said that it was the primary, and nobody could log in.
 4. A replica took over, and logins came back.
 5. When the network was repaired, the old primary threw away what it had never confirmed (`pg_rewind`) and carried on as a
    replica.

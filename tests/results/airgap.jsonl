@@ -1,0 +1,24 @@
+{"run":"2026-12-31T07:59:31Z","step":"Create eight machines","result":"passed","seconds":20}
+{"run":"2026-12-31T07:59:31Z","step":"Build everything from the first bundle","result":"passed","seconds":266}
+{"run":"2026-12-31T07:59:31Z","step":"Make the first backup","result":"failed","seconds":2}
+{"run":"2026-12-31T08:23:02Z","step":"Create eight machines","result":"passed","seconds":20}
+{"run":"2026-12-31T08:23:02Z","step":"Build everything from the first bundle","result":"passed","seconds":489}
+{"run":"2026-12-31T08:23:02Z","step":"Make the first backup","result":"passed","seconds":104}
+{"run":"2026-12-31T08:23:02Z","step":"Check that all of it works","result":"passed","seconds":17}
+{"run":"2026-12-31T08:23:02Z","step":"Every image comes from the bundle","result":"failed","seconds":0}
+{"run":"2026-12-31T09:42:55Z","step":"Create eight machines","result":"passed","seconds":20}
+{"run":"2026-12-31T09:42:55Z","step":"Build everything from the first bundle","result":"passed","seconds":462}
+{"run":"2026-12-31T09:42:55Z","step":"Make the first backup","result":"passed","seconds":204}
+{"run":"2026-12-31T09:42:55Z","step":"Check that all of it works","result":"passed","seconds":11}
+{"run":"2026-12-31T09:42:55Z","step":"Every image comes from the bundle","result":"passed","seconds":1}
+{"run":"2026-12-31T09:42:55Z","step":"Scan for CIS Level 2","result":"passed","seconds":50}
+{"run":"2026-12-31T09:42:55Z","step":"Harden, one machine at a time","result":"passed","seconds":2940}
+{"run":"2026-12-31T09:42:55Z","step":"Scan again","result":"passed","seconds":51}
+{"run":"2026-12-31T09:42:55Z","step":"Switch off the active load balancer","result":"passed","seconds":76}
+{"run":"2026-12-31T09:42:55Z","step":"Switch off the main database","result":"passed","seconds":131}
+{"run":"2026-12-31T09:42:55Z","step":"Cut the main database off from the network","result":"passed","seconds":191}
+{"run":"2026-12-31T09:42:55Z","step":"Update from the second bundle","result":"passed","seconds":95}
+{"run":"2026-12-31T09:42:55Z","step":"Check that all of it works after the update","result":"passed","seconds":64}
+{"run":"2026-12-31T09:42:55Z","step":"Every image comes from the second bundle","result":"passed","seconds":0}
+{"run":"2026-12-31T09:42:55Z","step":"Refuse to go back to the first bundle","result":"passed","seconds":2}
+{"run":"2026-12-31T09:42:55Z","step":"No machine can reach the internet","result":"passed","seconds":1}

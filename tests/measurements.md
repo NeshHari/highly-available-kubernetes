@@ -63,15 +63,15 @@ The other two machines were switched off on 31 December, along with one more run
 `./lab failover split` leaves the server with the main database running, but blocks all its traffic except SSH from the Mac.
 Times are in seconds after the cut.
 
-| | Run 1 | Run 2 | Run 3 |
-|---|---|---|---|
-| The old main copy last answered as the main copy | 11.3 | 10.9 | 11.3 |
-| Its PostgreSQL process was gone | 13.0 | 13.1 | 13.3 |
-| The next main copy first answered as the main copy | 49.3 | 46.1 | 50.8 |
-| Writes that the old one confirmed after the cut | 0 | 0 | 0 |
-| Confirmed writes, before and after the cut | 1,015 | 847 | 886 |
-| Confirmed writes that were lost | 0 | 0 | 0 |
-| Longest time without a new login | 56 | 56 | 58 |
+| | Run 1 | Run 2 | Run 3 | Run 4, [offline](#without-internet) |
+|---|---|---|---|---|
+| The old main copy last answered as the main copy | 11.3 | 10.9 | 11.3 | 10.6 |
+| Its PostgreSQL process was gone | 13.0 | 13.1 | 13.3 | Not measured |
+| The next main copy first answered as the main copy | 49.3 | 46.1 | 50.8 | 36.7 |
+| Writes that the old one confirmed after the cut | 0 | 0 | 0 | 0 |
+| Confirmed writes, before and after the cut | 1,015 | 847 | 886 | 883 |
+| Confirmed writes that were lost | 0 | 0 | 0 | 0 |
+| Longest time without a new login | 56 | 56 | 58 | 44 |
 
 The first line comes a little too early. The test reaches PostgreSQL through K3s, which stops at about 11 seconds on a server
 that has lost the other two. PostgreSQL itself stopped about 2 seconds later. That second line doesn't come from
@@ -130,7 +130,18 @@ Measured before the login service was added.
 
 ## Without internet
 
-The same platform on seven machines that [can't reach the internet](../docs/offline.md), with one directory server.
+On 31 December [one script](airgap.sh) installed all eight machines [without internet](../docs/offline.md), hardened them for CIS
+Level 2, broke them in three ways and updated them. No confirmed write or login was lost.
+
+| What happened | Kubernetes API | New logins | Staff logins | Users already signed in |
+|---|---|---|---|---|
+| The active load balancer was switched off | 2.1 s | 1.9 s | 2.3 s | 1.4 s |
+| So was the server with the main database, also leading etcd | 1.8 s | 64 s | 66 s | 66 s |
+| The server with the main database was cut off from the network | 0.5 s | 44 s | 44 s | 44 s |
+
+The second row is the longest pause of any run with these settings. It was a single run, and I didn't look for the reason.
+
+An earlier offline install had seven machines, with one directory server:
 
 | What was killed | Kubernetes API | New logins | Staff logins | Users already signed in |
 |---|---|---|---|---|
@@ -165,7 +176,7 @@ Every run is in [tests/results/failover.jsonl](results/failover.jsonl). A few ne
 - The first four lines don't record which server led etcd, so the tables leave them out.
 - The 16-minute outage shows as 117 seconds, because the test stopped measuring after 3 minutes.
 - The 86-second run had another health check running beside it, so the tables leave it out.
-- Four early runs on 19 December, out of 94 in total, counted lost logins: 3, 2, 1 and 13. They most likely come from the
+- Four early runs on 19 December, out of 97 in total, counted lost logins: 3, 2, 1 and 13. They most likely come from the
   test, which didn't wait long enough for slow answers. It now counts "no answer" separately, and no run since has lost any.
 
 The login marks in the picture are in [logins.jsonl](../docs/pictures/logins.jsonl), and

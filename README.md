@@ -20,8 +20,11 @@ New logins stop when the PostgreSQL primary dies and resume once a replica takes
 model of the lab where you can switch machines off and watch this happen.
 
 I also cut the primary's server off from the network while it kept running, which is how two databases can end up accepting
-different writes. In [three runs](tests/measurements.md#a-server-cut-off-from-the-network), the old primary confirmed nothing
-after the cut and had stopped more than 30 seconds before a replica took over.
+different writes. In [four runs](tests/measurements.md#a-server-cut-off-from-the-network), the old primary confirmed nothing
+after the cut, and last answered as the primary at least 26 seconds before a replica did.
+
+The lab can also be built without internet, from one signed file and the RHEL DVD. [One script](https://neshhari.github.io/highly-available-kubernetes/offline/#a-delivery-from-start-to-finish)
+installed all eight machines that way, hardened them, broke them and updated them, without any help from me on the way.
 
 ## How it's built
 
@@ -74,7 +77,7 @@ on one laptop and one backup server. I didn't test failing hardware, slow disks 
 - [When something dies](https://neshhari.github.io/highly-available-kubernetes/failures/#why-the-database-waits): why the database waits before taking over
 - [Security](https://neshhari.github.io/highly-available-kubernetes/security/): hardening, secrets and the remaining risks
 - [Backups](https://neshhari.github.io/highly-available-kubernetes/backups/): what a restore recovers and what it loses
-- [Without internet](https://neshhari.github.io/highly-available-kubernetes/offline/): the air-gapped install
+- [Without internet](https://neshhari.github.io/highly-available-kubernetes/offline/): a whole air-gapped delivery, from install to update
 - [Design decisions](https://neshhari.github.io/highly-available-kubernetes/decisions/): why I chose each part
 
 ## Repository layout

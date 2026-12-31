@@ -26,6 +26,10 @@ Then CIS Level 2 for servers, with 397 checks. STIG had already covered three qu
 | Backup server | 299 | 378 (95%) |
 | Directory servers | 297 and 299 | 375 and 377 (94 and 95%) |
 
+Later I installed all eight machines again [without internet](offline.md#a-delivery-from-start-to-finish) and hardened them
+straight for CIS Level 2. Between 197 and 201 checks passed on the fresh install, and exactly the numbers above afterwards.
+[The results](../tests/results/hardening.jsonl) name every rule that failed.
+
 These are scan results. They don't certify the machines as compliant.
 
 The fixes are applied to one machine at a time. Before each restart, the boot list must be valid and the rest of the platform
