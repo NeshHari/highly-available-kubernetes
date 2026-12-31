@@ -1,0 +1,70 @@
+# The website. ./lab docs builds it from the docs folder.
+[project]
+# Keep the local timing chart, its source data and the README's button out of the published site.
+exclude_docs = """
+pictures/logins.jsonl
+pictures/logins.svg
+pictures/open-website.svg
+"""
+site_name = "Highly available Kubernetes"
+site_description = "Nesh Hari tests Keycloak failover, PostgreSQL recovery and RHEL hardening on eight virtual machines."
+site_author = "Nesh Hari"
+copyright = "© 2026 Nesh Hari, under the <a href=\"https://github.com/NeshHari/highly-available-kubernetes/blob/main/LICENSE\">MIT licence</a>"
+site_url = "https://neshhari.github.io/highly-available-kubernetes/"
+repo_url = "https://github.com/NeshHari/highly-available-kubernetes"
+repo_name = "NeshHari/highly-available-kubernetes"
+extra_css = ["assets/site.css"]
+extra_javascript = [
+  { path = "assets/bar.js", type = "module" },
+  { path = "assets/lab.js", type = "module" },
+]
+nav = [
+  { "Overview" = "index.md" },
+  { "How it works" = [
+    { "Machines and logins" = "how-it-works.md" },
+    { "Security" = "security.md" },
+    { "Backups" = "backups.md" },
+    { "Without internet" = "offline.md" },
+  ] },
+  { "Tests" = [
+    { "When something dies" = "failures.md" },
+    { "Faults and fixes" = "lessons.md" },
+  ] },
+  { "Run it" = [
+    { "Run it yourself" = "run-it.md" },
+    { "Map of the code" = "code.md" },
+  ] },
+  { "Reference" = [
+    { "Design decisions" = "decisions.md" },
+    { "Words used here" = "glossary.md" },
+    { "Credits" = "credits.md" },
+  ] },
+]
+
+[project.theme]
+custom_dir = "docs/.theme"
+favicon = "assets/icon.svg"
+logo = "assets/icon.svg"
+font = false
+features = ["content.code.copy", "navigation.footer", "navigation.tabs", "navigation.tabs.sticky", "navigation.tracking", "search.highlight", "toc.follow"]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+attr_list = {}
+md_in_html = {}
+tables = {}
+smarty = {}
+toc.permalink = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.superfences = {}

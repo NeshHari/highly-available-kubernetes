@@ -1,0 +1,40 @@
+---
+# Argo CD itself, in its official high-availability layout. ./lab provision installs this once;
+# after that Argo CD keeps itself matching this file.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - namespace.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/ha/install.yaml
+patches:
+  # Restart from the copy of the image a server already has, even if the registry is down.
+  - target:
+      kind: "Deployment|StatefulSet"
+      name: "argocd-(server|repo-server|application-controller|applicationset-controller)"
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+  # Not used here: single sign-on for Argo CD itself, and notifications.
+  - target:
+      kind: Deployment
+      name: "argocd-(dex-server|notifications-controller)"
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  # Argo CD never repairs its working copy of Git. Killing a server can leave a half-written one on
+  # disk, and updates then stop arriving. In memory, every restart of the server begins with a new one.
+  - target: {kind: Deployment, name: argocd-repo-server}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: argocd-repo-server
+      spec:
+        template:
+          spec:
+            volumes:
+              - name: tmp
+                emptyDir: {medium: Memory, sizeLimit: 512Mi}

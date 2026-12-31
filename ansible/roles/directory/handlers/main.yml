@@ -1,0 +1,6 @@
+---
+- name: Restart the directory
+  ansible.builtin.systemd_service:
+    name: directory
+    state: restarted
+    daemon_reload: true

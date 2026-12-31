@@ -1,0 +1,12 @@
+{"date":"2026-12-19T09:56:08Z","destroyed":"database","restore_ms":434800,"lost_ms":16418,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T10:22:03Z","destroyed":"database","restore_ms":67213,"lost_ms":10184,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T10:24:22Z","destroyed":"database","restore_ms":74464,"lost_ms":21871,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T10:26:42Z","destroyed":"database","restore_ms":68922,"lost_ms":27367,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T10:28:44Z","destroyed":"cluster","restore_ms":73961,"marker_kept":true,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T10:30:52Z","destroyed":"cluster","restore_ms":67041,"marker_kept":true,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T10:32:56Z","destroyed":"cluster","restore_ms":48462,"marker_kept":true,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T10:35:38Z","destroyed":"cluster","restore_ms":53652,"marker_kept":true,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T10:38:20Z","destroyed":"cluster","restore_ms":64285,"marker_kept":true,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T10:40:40Z","destroyed":"cluster","restore_ms":50988,"marker_kept":true,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T15:32:04Z","destroyed":"database","restore_ms":141891,"lost_ms":20971,"os":"rhel","k3s":"v1.37.4+k3s1"}
+{"date":"2026-12-19T15:33:46Z","destroyed":"cluster","restore_ms":73728,"marker_kept":true,"os":"rhel","k3s":"v1.37.4+k3s1"}

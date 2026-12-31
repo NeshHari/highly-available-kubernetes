@@ -1,0 +1,67 @@
+---
+- name: Prepare every machine
+  hosts: all
+  become: true
+  roles:
+    # First, so that nothing after it can use the internet unnoticed.
+    - role: no_internet
+      when: lab_offline_dir | length > 0
+    - role: dvd_repo
+      when: ansible_facts['distribution'] == 'RedHat'
+    - role: base
+    - role: offline
+      when: lab_offline_dir | length > 0
+
+# One at a time, so a rerun never takes the virtual IP offline.
+- name: Configure the load balancers
+  hosts: loadbalancers
+  become: true
+  serial: 1
+  roles:
+    - role: loadbalancer
+
+- name: Put a copy of Git on both load balancers
+  hosts: loadbalancers
+  become: true
+  roles:
+    - role: git_mirror
+      when: lab_offline_dir | length > 0
+
+- name: Prepare the backup storage
+  hosts: backup
+  become: true
+  roles:
+    - role: backup_storage
+
+# One at a time: the first creates the directory, the second joins it, and a rerun never stops both.
+- name: Build the directory of users
+  hosts: directory
+  become: true
+  serial: 1
+  roles:
+    - role: directory
+
+- name: Prepare the servers to notice failures quickly
+  hosts: server
+  become: true
+  roles:
+    - role: failure_detection
+
+# One server at a time, so a rerun never costs etcd its quorum.
+- name: Build the K3s cluster
+  ansible.builtin.import_playbook: k3s.orchestration.site
+  vars:
+    k3s_server_serial: 1
+
+- name: Run cluster DNS and web routing on every server
+  hosts: server
+  become: true
+  roles:
+    - role: core_services
+
+- name: Install Argo CD, which installs the rest
+  hosts: server[0]
+  become: true
+  roles:
+    - role: platform_secrets
+    - role: argocd

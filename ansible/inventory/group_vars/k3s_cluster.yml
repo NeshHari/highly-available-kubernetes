@@ -1,0 +1,33 @@
+---
+# Settings for the official installer, k3s-io/k3s-ansible.
+k3s_version: "{{ lookup('ansible.builtin.env', 'K3S_VERSION') }}"
+token: "{{ lookup('ansible.builtin.file', lab_state ~ '/k3s-token') }}"
+api_endpoint: "{{ lab_vip }}"
+
+# The installer edits ~/.kube/config on this computer unless given another path.
+kubeconfig: "{{ lab_state }}/kubeconfig"
+cluster_context: highly-available-kubernetes
+user_kubectl: false
+
+# config.yaml holds the cluster token, so only root may read it.
+k3s_server_config_mode: "0600"
+server_config_yaml: |
+  selinux: true
+  secrets-encryption: true
+  write-kubeconfig-mode: "0600"
+  # Copy etcd, which holds everything Kubernetes knows, to the backup machine every hour.
+  etcd-snapshot-schedule-cron: "0 * * * *"
+  etcd-s3: true
+  etcd-s3-config-secret: etcd-backups
+  # etcd's own defaults. K3s raises both five times over for slow disks and networks,
+  # which makes replacing a dead leader take seconds longer.
+  etcd-arg:
+    - heartbeat-interval=100
+    - election-timeout=1000
+  # Call a server dead after 10 silent seconds instead of 50: a database only moves once its
+  # server is declared dead.
+  kubelet-arg:
+    - config=/etc/rancher/k3s/kubelet.yaml
+  kube-controller-manager-arg:
+    - node-monitor-period=1s
+    - node-monitor-grace-period=10s

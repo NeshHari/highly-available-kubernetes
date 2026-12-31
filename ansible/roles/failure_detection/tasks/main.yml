@@ -1,0 +1,13 @@
+---
+# Runs before K3s is installed, because K3s reads this file when it starts.
+- name: Create the K3s settings folder
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    mode: "0755"
+
+- name: Make each server report that it is alive more often
+  ansible.builtin.copy:
+    src: kubelet.yaml
+    dest: /etc/rancher/k3s/kubelet.yaml
+    mode: "0600"

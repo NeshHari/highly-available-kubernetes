@@ -1,0 +1,143 @@
+---
+# A directory of users that works like Windows Active Directory, on two machines of its own. Each
+# holds a full copy and accepts changes, as Windows domain controllers do.
+- name: Install Podman
+  ansible.builtin.dnf:
+    name: podman
+    state: present
+
+- name: Create the folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - /etc/directory
+    - /opt/directory
+
+- name: Install the passwords and the authority that signed the certificate
+  ansible.builtin.copy:
+    src: "{{ lab_state }}/{{ item }}"
+    dest: "/etc/directory/{{ item }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ directory_files }}"
+  no_log: true
+  notify: Restart the directory
+
+- name: Install the certificate
+  ansible.builtin.copy:
+    src: "{{ lab_state }}/{{ directory_name }}-tls.{{ item }}"
+    dest: "/etc/directory/tls.{{ item }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop:
+    - crt
+    - key
+  no_log: true
+  notify: Restart the directory
+
+- name: Install the container's recipe
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/opt/directory/{{ item }}"
+    owner: root
+    group: root
+    mode: preserve
+  loop:
+    - Containerfile
+    - start.sh
+  register: directory_recipe
+
+- name: Look for the container image
+  ansible.builtin.command: "podman image exists {{ directory_image }}"
+  register: directory_built
+  changed_when: false
+  failed_when: directory_built.rc not in [0, 1]
+
+- name: Build the container image
+  ansible.builtin.command: "podman build --pull=newer --tag={{ directory_image }} /opt/directory"
+  when: lab_offline_dir | length == 0 and (directory_recipe is changed or directory_built.rc == 1)
+  changed_when: true
+  notify: Restart the directory
+
+- name: Take the container image from the offline bundle
+  when: lab_offline_dir | length > 0 and directory_built.rc == 1
+  notify: Restart the directory
+  block:
+    - name: Copy the image
+      ansible.builtin.copy:
+        src: "{{ lab_offline_dir }}/opened/files/directory.tar"
+        dest: /opt/directory/image.tar
+        mode: "0600"
+
+    - name: Load it
+      ansible.builtin.command: podman load --quiet --input=/opt/directory/image.tar
+      changed_when: true
+
+- name: Let the load balancers look people up
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family="ipv4" source address="{{ hostvars[item].ansible_facts['default_ipv4']['address'] }}"
+      port port="636" protocol="tcp" accept
+    state: enabled
+    permanent: true
+    immediate: true
+  loop: "{{ groups['loadbalancers'] }}"
+
+# Directory servers copy changes to each other over many ports, some picked at random.
+- name: Let the other directory servers in
+  ansible.posix.firewalld:
+    rich_rule: 'rule family="ipv4" source address="{{ item }}" accept'
+    state: enabled
+    permanent: true
+    immediate: true
+  loop: "{{ directory_addresses | difference([ansible_facts['default_ipv4']['address']]) }}"
+
+- name: Install the service
+  ansible.builtin.template:
+    src: directory.container.j2
+    dest: /etc/containers/systemd/directory.container
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the directory
+
+- name: Apply changes before using it
+  ansible.builtin.meta: flush_handlers
+
+- name: Start the directory
+  ansible.builtin.systemd_service:
+    name: directory
+    state: started
+    daemon_reload: true
+
+# The next server can only join once this one answers.
+- name: The directory answers over an encrypted connection, with the right certificate
+  ansible.builtin.command:
+    cmd: >-
+      openssl s_client -connect {{ ansible_facts['default_ipv4']['address'] }}:636
+      -CAfile /etc/directory/ca.crt -verify_return_error
+      -verify_hostname {{ directory_name }}.{{ directory_realm }}
+    stdin: ""
+  register: directory_answer
+  changed_when: false
+  retries: 100
+  delay: 3
+  until: directory_answer.rc == 0
+
+# Left alone, the first server takes 5 minutes to notice that another joined, and a change made on
+# the new one could be lost with it until then.
+- name: Link the first server to this one now
+  ansible.builtin.command: >-
+    podman exec directory samba-tool drs kcc {{ directory_first.split('-') | last }}.{{ directory_realm }} -P
+  when: inventory_hostname != directory_first
+  register: directory_link
+  changed_when: false
+  retries: 10
+  delay: 3
+  until: directory_link.rc == 0

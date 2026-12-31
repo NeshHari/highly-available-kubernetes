@@ -1,0 +1,14 @@
+---
+directory_realm: corp.hap.test
+directory_image: localhost/directory:latest
+# The first server creates the directory; the others join it. After that they are equals.
+directory_first: "{{ groups['directory'][0] }}"
+directory_name: "{{ inventory_hostname.split('-') | last }}"
+directory_addresses: "{{ groups['directory'] | map('extract', hostvars, ['ansible_facts', 'default_ipv4', 'address']) | list }}"
+# Names it doesn't know are passed on to the machine's normal DNS server.
+directory_forwarder: "{{ ansible_facts['dns']['nameservers'][0] }}"
+directory_files:
+  - ca.crt
+  - directory-admin-password
+  - directory-keycloak-password
+  - directory-employee-password

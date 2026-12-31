@@ -1,0 +1,8 @@
+---
+backup_storage_version: "4.58"
+backup_storage_sha256: b9fc4cc129c76422b05bb78e3604c5e1df6c8ef3611f3a32e9d1f53762f94a1f
+backup_storage_port: 8333
+# One bucket and one key each, so a stolen database key can't touch the cluster's backups.
+backup_storage_buckets:
+  - database
+  - cluster

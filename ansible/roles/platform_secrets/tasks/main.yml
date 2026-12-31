@@ -1,0 +1,25 @@
+---
+# Everything else the cluster runs is in Git. These values can't be, so Ansible hands them over
+# before Argo CD starts.
+- name: Give the cluster the secrets that are not in Git
+  ansible.builtin.command:
+    cmd: /usr/local/bin/k3s kubectl apply --server-side --field-manager=ansible --filename=-
+    stdin: "{{ lookup('ansible.builtin.template', 'secrets.yaml.j2') }}"
+  register: platform_secrets_apply
+  # A server-side apply always reports "serverside-applied", changed or not.
+  changed_when: false
+  retries: 30
+  delay: 2
+  until: platform_secrets_apply.rc == 0
+  no_log: true
+
+# K3s sends a copy every hour. A new cluster sends one now, which also proves that it can.
+- name: Look for copies of etcd on the backup machine
+  ansible.builtin.command: /usr/local/bin/k3s etcd-snapshot list
+  register: platform_secrets_copies
+  changed_when: false
+
+- name: Send the first copy of etcd to the backup machine
+  ansible.builtin.command: /usr/local/bin/k3s etcd-snapshot save --name=etcd-snapshot
+  when: "'s3://cluster/' not in platform_secrets_copies.stdout"
+  changed_when: true

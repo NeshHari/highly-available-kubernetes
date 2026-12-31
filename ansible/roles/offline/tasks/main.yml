@@ -1,0 +1,74 @@
+---
+# Only with LAB_OFFLINE=yes: what the internet would otherwise provide.
+# Servers that disagree about the time reject each other's certificates. Without the internet, the
+# load balancers agree on a time between them, and everyone follows. Either one is enough.
+- name: Follow the load balancers' clocks instead of the internet's
+  ansible.builtin.lineinfile:
+    path: /etc/chrony.conf
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line | default(omit) }}"
+    state: "{{ item.state | default('present') }}"
+  loop:
+    - {regexp: '^(pool|server) .*(pool\.ntp\.org|rhel\.pool)', state: absent}
+    - {regexp: "^server {{ offline_clocks[0] }} ", line: "server {{ offline_clocks[0] }} iburst maxpoll 6"}
+    - {regexp: "^server {{ offline_clocks[1] }} ", line: "server {{ offline_clocks[1] }} iburst maxpoll 6"}
+  loop_control:
+    label: "{{ item.line | default('no clocks on the internet') }}"
+  vars:
+    offline_clocks: "{{ groups['loadbalancers'] | map('extract', hostvars, ['ansible_facts', 'default_ipv4', 'address']) | list }}"
+  notify: Restart time sync
+
+- name: Let the load balancers tell the others the time
+  when: inventory_hostname in groups['loadbalancers']
+  block:
+    - name: Serve the time
+      ansible.builtin.lineinfile:
+        path: /etc/chrony.conf
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+      loop:
+        - {regexp: '^#?allow ', line: "allow {{ ansible_facts['default_ipv4']['network'] }}/{{ ansible_facts['default_ipv4']['prefix'] }}"}
+        # By itself it gives clocks on the internet 5 minutes to answer first.
+        - {regexp: '^#?local ', line: local stratum 10 orphan waitunsynced 10}
+      loop_control:
+        label: "{{ item.line }}"
+      notify: Restart time sync
+
+    - name: Open the time port
+      ansible.posix.firewalld:
+        service: ntp
+        state: enabled
+        permanent: true
+        immediate: true
+
+- name: Get the Kubernetes servers ready for images from the bundle
+  when: inventory_hostname in groups['server']
+  block:
+    # K3s's own roles can do this too, but fail with the newest Ansible when the package is there.
+    - name: Copy K3s's SELinux rules
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: /root/k3s-selinux.rpm
+        mode: "0600"
+      with_fileglob: "{{ lab_offline_dir }}/opened/files/k3s-selinux-*.rpm"
+
+    # What they build on comes from the DVD. The bundle's signature already vouches for this file.
+    - name: Install K3s's SELinux rules
+      ansible.builtin.dnf:
+        name: /root/k3s-selinux.rpm
+        state: present
+        disable_gpg_check: true
+
+    - name: Create the folder K3s imports images from
+      ansible.builtin.file:
+        path: /var/lib/rancher/k3s/agent/images
+        state: directory
+        mode: "0755"
+
+    # Otherwise K3s imports every image again at each start, before it does anything else.
+    - name: Let K3s remember what it has imported
+      ansible.builtin.copy:
+        content: ""
+        dest: /var/lib/rancher/k3s/agent/images/.cache.json
+        force: false
+        mode: "0600"

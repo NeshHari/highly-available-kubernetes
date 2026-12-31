@@ -1,0 +1,67 @@
+# When something dies
+
+Every confirmed login and write survived the single-machine tests. New logins paused when the server running the PostgreSQL
+primary stopped, because [a replica waits before it takes over](#why-the-database-waits).
+
+`./lab failover` stops a virtual machine without warning. On a surviving machine, six clients each repeat one job and record
+every attempt:
+
+- Write to the Kubernetes API
+- Look up a name in the cluster's DNS
+- Load a web page
+- Log in as a normal user
+- Log in as a member of staff, whose account is in the directory
+- Keep 12 signed-in users busy
+
+Afterwards, every login and every write that was confirmed is checked again, to see if any got lost.
+
+## What takes over
+
+| What was killed | What takes over | What people notice |
+|---|---|---|
+| A directory server | The load balancers stop asking it, and the other one answers | At most one slow login |
+| The active load balancer | The other one takes the shared address | A short interruption |
+| Only the HAProxy program | Keepalived notices, and gives the address away | The same |
+| A server with no special job | Nothing needs to. The other two already run every part | Next to nothing |
+| The server leading etcd | The other two choose a new leader | Changes to Kubernetes pause briefly |
+| The server hosting the PostgreSQL primary | A replica, once it is safe | Logins pause until then |
+
+After each restart, the machine rejoined the platform without manual changes.
+
+## Why the database waits
+
+![What happens, in order, when the server hosting the PostgreSQL primary dies](pictures/takeover.svg)
+
+From outside, a dead server looks the same as one that is only cut off from the network. If a replica took over too early,
+both could accept writes, and one set would have to be thrown away.
+
+The PostgreSQL primary must keep renewing its lock, and shuts itself down if it can't. The replica waits until that lock has
+certainly run out, because only then can it be sure that there is no other primary.
+
+Most of the pause is this waiting. Shorter limits cut it, but they also made a healthy database
+[shut itself down](lessons.md#a-healthy-database-shut-itself-down), so I went back to the defaults.
+
+If the dead server also ran one of Kubernetes' own controllers, a new controller has to wait in the same way and take over
+first. That makes the pause longer.
+
+## What testing improved
+
+| Failure | Before | Now |
+|---|---|---|
+| The etcd leader dies | K3s's cautious defaults left the API waiting | A new leader is chosen sooner |
+| Another server dies | Requests hung on the dead one | HAProxy gives up on it sooner, and tries another |
+| The active load balancer dies | The other one was slow to notice | They check on each other more often |
+| The server running DNS dies | No lookups until Kubernetes moved it | A copy of DNS on every server |
+| The server routing web traffic dies | No web pages until Kubernetes moved it | A web router on every server, behind HAProxy |
+| Any Keycloak dies | Some signed-in users got stuck | Login state is only in the database |
+| The PostgreSQL primary fails | Two of three Keycloak instances never recovered | Keycloak gives up on a silent database |
+| It dies just before Keycloak checks its connections | Nobody could log in for a long time | A time limit on unused connections too |
+| A server dies while Argo CD saves its copy of Git | One service stopped getting updates | That copy is kept in memory |
+
+[Faults and fixes](lessons.md) has the details.
+
+## How the tests were run
+
+I tested most failures one to three times, on one laptop that runs every machine at once. That shows how the software
+recovers. How long it takes depends on the hardware, the network and the size of the database, so the raw times are kept
+separately in [tests/measurements.md](../tests/measurements.md). To get your own, run `./lab failover lb database directory`.

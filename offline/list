@@ -1,0 +1,41 @@
+# Everything the lab downloads from the internet, for ./lab bundle. After a change here, run
+# ./lab bundle lock, which writes the exact content of each line to list.lock.
+
+# K3s, and what it runs
+file https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-arm64
+file https://raw.githubusercontent.com/k3s-io/k3s/v1.37.4%2Bk3s1/install.sh
+file https://rpm.rancher.io/k3s/stable/common/centos/9/noarch/k3s-selinux-1.6-1.el9.noarch.rpm
+image docker.io/rancher/klipper-helm:v0.14.2-build20261207
+image docker.io/rancher/klipper-lb:v0.4.18
+image docker.io/rancher/local-path-provisioner:v0.0.38
+image docker.io/rancher/mirrored-coredns-coredns:1.15.0
+image docker.io/rancher/mirrored-library-busybox:1.38.0
+image docker.io/rancher/mirrored-library-traefik:3.8.1
+image docker.io/rancher/mirrored-metrics-server:v0.9.1
+image docker.io/rancher/mirrored-pause:3.10.2
+
+# What Argo CD installs, from the gitops folder
+file https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml
+file https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml
+file https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/ha/install.yaml
+file https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.31.0/releases/cnpg-1.31.0.yaml
+file https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/keycloakoidcclients.k8s.keycloak.org-v1.yml
+file https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/keycloakrealmimports.k8s.keycloak.org-v1.yml
+file https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/keycloaks.k8s.keycloak.org-v1.yml
+file https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/keycloaksamlclients.k8s.keycloak.org-v1.yml
+file https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.8.3/kubernetes/kubernetes.yml
+image quay.io/argoproj/argocd:v3.6.7
+image public.ecr.aws/docker/library/haproxy:3.0.8-alpine
+image public.ecr.aws/docker/library/redis:8.10.1-alpine
+image quay.io/jetstack/cert-manager-controller:v1.22.0
+image quay.io/jetstack/cert-manager-webhook:v1.22.0
+image quay.io/jetstack/cert-manager-cainjector:v1.22.0
+image ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0
+image ghcr.io/cloudnative-pg/postgresql:18.7-202612140810-standard-trixie
+image ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0
+image ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0
+image quay.io/keycloak/keycloak-operator:26.8.3
+image quay.io/keycloak/keycloak:26.8.3
+
+# The backup machine's storage
+file https://github.com/seaweedfs/seaweedfs/releases/download/4.58/linux_arm64.tar.gz

@@ -1,0 +1,35 @@
+---
+# Where the database's backups go: a separate machine, outside the cluster.
+# Ansible provides the keys and the address behind the name "backup-storage".
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: backups
+spec:
+  configuration:
+    destinationPath: s3://database/
+    endpointURL: https://backup-storage.keycloak.svc:8333
+    endpointCA: {name: backup-storage, key: ca.crt}
+    s3Credentials:
+      accessKeyId: {name: backup-storage, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: backup-storage, key: ACCESS_SECRET_KEY}
+    wal: {compression: gzip}
+    data: {compression: gzip}
+  retentionPolicy: 7d
+---
+# A full copy every night. Between them, every change is sent as it happens, within a minute.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: nightly
+spec:
+  schedule: "0 0 2 * * *"
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: login-db
+  # Read from a replica, so the main copy isn't slowed down.
+  target: prefer-standby
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

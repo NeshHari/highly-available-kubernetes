@@ -1,0 +1,8 @@
+# A Samba server that can act as a Windows domain controller. RHEL's own Samba can't: Red Hat
+# leaves that part out.
+FROM registry.fedoraproject.org/fedora:44
+RUN dnf install --assumeyes --setopt=install_weak_deps=False samba-dc samba-tools krb5-server \
+    && dnf clean all \
+    && rm -rf /etc/samba/* /var/lib/samba/*
+COPY start.sh /usr/local/bin/start.sh
+ENTRYPOINT ["/usr/local/bin/start.sh"]

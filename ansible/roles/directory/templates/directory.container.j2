@@ -1,0 +1,35 @@
+# Managed by Ansible. Podman turns this file into a systemd service.
+[Unit]
+Description=Samba, a directory that works like Windows Active Directory
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image={{ directory_image }}
+ContainerName=directory
+HostName={{ directory_name }}.{{ directory_realm }}
+# A directory server needs its machine's own address: its copies find each other by it.
+Network=host
+{% for address in directory_addresses %}
+DNS={{ address }}
+{% endfor %}
+DNSSearch={{ directory_realm }}
+DNSOption=timeout:1
+Environment=REALM={{ directory_realm }}
+Environment=DC_NAME={{ directory_name | upper }}
+Environment=DNS_FORWARDER={{ directory_forwarder }}
+Environment=JOIN={{ (inventory_hostname != directory_first) | lower }}
+Volume=/etc/directory:/run/directory:ro,Z
+Volume=directory-settings:/etc/samba
+Volume=directory-data:/var/lib/samba
+# Samba stores Windows permissions in a part of the file system that only this right can write to.
+AddCapability=SYS_ADMIN
+
+[Service]
+Restart=always
+RestartSec=5
+# Creating or joining a directory takes a minute.
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

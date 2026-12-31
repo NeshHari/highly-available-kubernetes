@@ -1,0 +1,16 @@
+---
+# Changes to the Traefik that K3s ships: one copy on every server, and each server sends web
+# traffic only to its own copy. HAProxy then skips a dead server within about a second, instead
+# of Kubernetes sending it traffic until it notices the server is gone.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    deployment:
+      kind: DaemonSet
+    service:
+      spec:
+        externalTrafficPolicy: Local

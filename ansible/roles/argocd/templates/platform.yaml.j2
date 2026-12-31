@@ -1,0 +1,72 @@
+# Applications may only come from this repo.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  sourceRepos:
+    - {{ argocd_git_url }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+---
+# Every folder in gitops/ becomes one application, which Argo CD keeps matching Git:
+# it applies new commits, undoes changes made by hand, and removes what Git no longer has.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  # Losing this list must never delete a running database.
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  # Lets a restore pause the login service's updates while it rebuilds the database. Otherwise
+  # Argo CD would notice the missing database and create an empty one.
+  ignoreApplicationDifferences:
+    - name: keycloak
+      jsonPointers: [/spec/syncPolicy/automated]
+  generators:
+    - git:
+        repoURL: {{ argocd_git_url }}
+        revision: {{ gitops_branch }}
+        directories:
+          - path: gitops/*
+  template:
+    metadata:
+      name: "{{ '{{ .path.basename }}' }}"
+    spec:
+      project: platform
+      source:
+        repoURL: {{ argocd_git_url }}
+        targetRevision: {{ gitops_branch }}
+        path: "{{ '{{ .path.path }}' }}"
+      destination:
+        server: https://kubernetes.default.svc
+      # A restored database sends its backups to a new folder, whose name is not in Git. Argo CD
+      # can't ignore one item in a list, so it leaves a running database's whole backup setting alone.
+      ignoreDifferences:
+        - group: postgresql.cnpg.io
+          kind: Cluster
+          jsonPointers: [/spec/plugins]
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - ServerSideApply=true
+          - RespectIgnoreDifferences=true
+          # Some folders define objects that others use, so a first attempt may be too early.
+          - SkipDryRunOnMissingResource=true
+        retry:
+          limit: 20
+          backoff:
+            duration: 5s
+            factor: 2
+            maxDuration: 1m

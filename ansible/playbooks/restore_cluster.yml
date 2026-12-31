@@ -1,0 +1,89 @@
+---
+# Rebuilds etcd, which holds everything Kubernetes knows, from the newest copy on the backup machine.
+# The first server starts alone from the copy, and the other two then join it with empty disks.
+- name: Stop Kubernetes everywhere
+  hosts: server
+  become: true
+  tasks:
+    - name: Stop K3s
+      ansible.builtin.systemd_service:
+        name: k3s
+        state: stopped
+
+- name: Find the newest copy
+  hosts: backup
+  become: true
+  tasks:
+    - name: List the copies
+      ansible.builtin.shell:
+        cmd: set -o pipefail; echo 'fs.ls /buckets/cluster' | /usr/local/bin/weed shell -master=127.0.0.1:9333
+        executable: /bin/bash
+      register: restore_list
+      changed_when: false
+
+    # Each name ends with the time it was made, in seconds, so sort by that and take the last.
+    - name: Choose the newest
+      ansible.builtin.set_fact:
+        restore_snapshot: "{{ (restore_names | map('regex_replace', '^(.*-)([0-9]{10})$', '\\2 \\1\\2') | sort | last).split(' ') | last }}"
+      vars:
+        restore_names: "{{ restore_list.stdout.split() | select('match', '^etcd-snapshot-.*-[0-9]{10}$') | unique }}"
+
+- name: Restore the first server
+  hosts: server[0]
+  become: true
+  vars:
+    restore_settings: /etc/rancher/k3s/config.yaml.d/restore.yaml
+  tasks:
+    - name: Create the folder for extra K3s settings
+      ansible.builtin.file:
+        path: "{{ restore_settings | dirname }}"
+        state: directory
+        mode: "0700"
+
+    - name: Install the authority that signed the backup machine's certificate
+      ansible.builtin.copy:
+        src: "{{ lab_state }}/ca.crt"
+        dest: /etc/rancher/k3s/backup-ca.crt
+        mode: "0644"
+
+    - name: Rebuild etcd, then remove the key again
+      block:
+        # K3s normally gets this key from Kubernetes, which is down. A file keeps it out of the
+        # list of running commands.
+        - name: Give K3s the key to the backups
+          ansible.builtin.template:
+            src: templates/restore.yaml.j2
+            dest: "{{ restore_settings }}"
+            mode: "0600"
+          no_log: true
+
+        - name: Rebuild etcd from the newest copy
+          ansible.builtin.command: >-
+            /usr/local/bin/k3s server --cluster-reset
+            --cluster-reset-restore-path={{ hostvars[groups['backup'][0]].restore_snapshot }}
+          changed_when: true
+      always:
+        - name: Remove the key
+          ansible.builtin.file:
+            path: "{{ restore_settings }}"
+            state: absent
+
+    - name: Start K3s
+      ansible.builtin.systemd_service:
+        name: k3s
+        state: started
+
+- name: Let the others join it
+  hosts: server[1:]
+  become: true
+  serial: 1
+  tasks:
+    - name: Remove their old copy of etcd
+      ansible.builtin.file:
+        path: /var/lib/rancher/k3s/server/db
+        state: absent
+
+    - name: Start K3s
+      ansible.builtin.systemd_service:
+        name: k3s
+        state: started

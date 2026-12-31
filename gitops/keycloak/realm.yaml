@@ -1,0 +1,31 @@
+---
+# A realm for the failure test, with one user who logs in over and over.
+# The password comes from a secret that never reaches Git.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: demo
+spec:
+  keycloakCRName: login
+  placeholders:
+    TESTER_PASSWORD:
+      secret: {name: login-tester, key: password}
+  realm:
+    realm: demo
+    enabled: true
+    sslRequired: all
+    clients:
+      - clientId: failure-test
+        publicClient: true
+        standardFlowEnabled: false
+        directAccessGrantsEnabled: true
+    users:
+      - username: tester
+        enabled: true
+        email: tester@hap.test
+        emailVerified: true
+        firstName: Failure
+        lastName: Tester
+        credentials:
+          - type: password
+            value: ${TESTER_PASSWORD}

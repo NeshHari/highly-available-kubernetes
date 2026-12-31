@@ -1,0 +1,15 @@
+/* The search dialog has a separate shadow root. Colours inherit from the page. */
+dialog[aria-label="Search"] {
+  background: var(--page) !important;
+  color: var(--text);
+  font-family: Atkinson, sans-serif;
+  color-scheme: inherit;
+  border: 1px solid var(--surface0);
+  border-top: 0.2rem solid var(--blue);
+}
+dialog[aria-label="Search"] input { color: var(--text); font-family: var(--head); }
+dialog[aria-label="Search"] mark { background: var(--blue); color: var(--base); }
+dialog[aria-label="Search"] [aria-selected="true"] { background: var(--slab); box-shadow: inset 3px 0 var(--blue); }
+dialog[aria-label="Search"] :is(h1,h2,h3,[role="heading"]) { font-family: var(--head); color: var(--text); }
+dialog[aria-label="Search"] :is(button,input)::placeholder { color: var(--subtext); }
+dialog[aria-label="Search"] :focus-visible { outline-color: var(--blue); }

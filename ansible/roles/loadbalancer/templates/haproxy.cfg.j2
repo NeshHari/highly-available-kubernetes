@@ -1,0 +1,65 @@
+# {{ ansible_managed }}
+global
+    log /dev/log local0
+    user haproxy
+    group haproxy
+    maxconn 4000
+
+defaults
+    log global
+    mode tcp
+    option tcplog
+    option dontlognull
+    # The servers are on the same network: if one doesn't answer at once, try another.
+    timeout connect 500ms
+    timeout check 500ms
+    retries 3
+    option redispatch 1
+    # Kubernetes clients hold watch connections open for a long time.
+    timeout client 1h
+    timeout server 1h
+
+frontend kubernetes_api
+    bind *:6443
+    default_backend kubernetes_servers
+
+backend kubernetes_servers
+    balance leastconn
+    # 401 still proves the API server is answering: health checks carry no credentials.
+    option httpchk GET /readyz
+    http-check expect status 200,401
+    # Dropping sessions to a dead server makes clients reconnect straight away.
+    default-server check check-ssl verify none inter 500ms fall 2 rise 2 on-marked-down shutdown-sessions
+{% for host in groups['server'] %}
+    server {{ host }} {{ hostvars[host].ansible_facts['default_ipv4']['address'] }}:6443
+{% endfor %}
+{% for name, port in {'http': 80, 'https': 443}.items() %}
+
+frontend web_{{ name }}
+    bind *:{{ port }}
+    default_backend web_{{ name }}_servers
+
+backend web_{{ name }}_servers
+    balance leastconn
+    # Any answer but a server error means the web router on that server is running.
+    option httpchk GET /
+    http-check expect ! rstatus ^5
+    default-server check port 80 inter 500ms fall 2 rise 2 on-marked-down shutdown-sessions
+{% for host in groups['server'] %}
+    server {{ host }} {{ hostvars[host].ansible_facts['default_ipv4']['address'] }}:{{ port }}
+{% endfor %}
+{% endfor %}
+
+frontend directory
+    bind *:636
+    default_backend directory_servers
+
+backend directory_servers
+    balance leastconn
+    # Says hello in the directory's own language. The connection stays encrypted from end to end:
+    # HAProxy has no key, and Keycloak checks the certificate itself.
+    option ldap-check
+    default-server check check-ssl verify none inter 500ms fall 2 rise 2 on-marked-down shutdown-sessions
+{% for host in groups['directory'] %}
+    server {{ host }} {{ hostvars[host].ansible_facts['default_ipv4']['address'] }}:636
+{% endfor %}

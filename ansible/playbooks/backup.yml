@@ -1,0 +1,43 @@
+---
+# Copies the login database and the cluster to the backup machine now, instead of on schedule.
+- name: Back up everything now
+  hosts: server[0]
+  become: true
+  vars:
+    backup_kubectl: /usr/local/bin/k3s kubectl --namespace=keycloak
+  tasks:
+    # A variable would be worked out again, with a new time, wherever it is used. A fact is not.
+    - name: Name this backup after the time
+      ansible.builtin.set_fact:
+        backup_name: "manual-{{ now(utc=true, fmt='%Y%m%d%H%M%S') }}"
+
+    - name: Wait until the database can reach the backup machine
+      ansible.builtin.command: >-
+        {{ backup_kubectl }} wait --for=condition=ContinuousArchiving
+        cluster.postgresql.cnpg.io/login-db --timeout=300s
+      changed_when: false
+
+    - name: Start a full backup of the database
+      ansible.builtin.command:
+        cmd: "{{ backup_kubectl }} apply --server-side --field-manager=ansible --filename=-"
+        stdin: "{{ backup_definition | to_json }}"
+      vars:
+        backup_definition:
+          apiVersion: postgresql.cnpg.io/v1
+          kind: Backup
+          metadata: {name: "{{ backup_name }}"}
+          spec:
+            cluster: {name: login-db}
+            method: plugin
+            pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}
+      changed_when: true
+
+    - name: Wait for it to finish
+      ansible.builtin.command: >-
+        {{ backup_kubectl }} wait --for=jsonpath={.status.phase}=completed
+        backup.postgresql.cnpg.io/{{ backup_name }} --timeout=600s
+      changed_when: false
+
+    - name: Copy the cluster
+      ansible.builtin.command: /usr/local/bin/k3s etcd-snapshot save --name=etcd-snapshot
+      changed_when: true

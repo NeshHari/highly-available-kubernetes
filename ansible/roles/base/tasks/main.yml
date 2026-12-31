@@ -1,0 +1,110 @@
+---
+- name: Install base packages
+  ansible.builtin.dnf:
+    name:
+      - chrony
+      - firewalld
+      - policycoreutils-python-utils
+      - python3-firewall
+      - python3-libselinux
+      - python3-libsemanage
+      # The security guide's audit fixes expect these two, which a minimal install leaves out.
+      - audit-rules
+      - initscripts-service
+    state: present
+
+- name: Enforce SELinux
+  ansible.posix.selinux:
+    policy: targeted
+    state: enforcing
+
+# The default one tells anyone who connects which version of RHEL this is.
+- name: Set the message shown before login
+  ansible.builtin.copy:
+    content: "Authorized use only. Activity on this machine is recorded.\n"
+    dest: "/etc/{{ item }}"
+    mode: "0644"
+  loop:
+    - issue
+    - issue.net
+
+# Without this, a machine whose clock is minutes behind takes hours to catch up. That happens
+# whenever the Mac sleeps.
+- name: Let time sync correct a wrong clock at once
+  ansible.builtin.lineinfile:
+    path: /etc/chrony.conf
+    regexp: '^makestep\s'
+    line: makestep 1.0 -1
+  register: base_time_sync
+
+- name: Start time sync again with that setting
+  ansible.builtin.systemd_service:
+    name: chronyd
+    state: restarted
+  when: base_time_sync is changed # noqa: no-handler
+
+- name: Start time sync and the firewall
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - chronyd
+    - firewalld
+
+# The K3s installer opens the ports between servers; this lets the load balancers in too.
+- name: Let the load balancers reach the servers
+  ansible.posix.firewalld:
+    source: "{{ hostvars[item].ansible_facts['default_ipv4']['address'] }}"
+    zone: internal
+    state: enabled
+    permanent: true
+    immediate: true
+  loop: "{{ groups['loadbalancers'] }}"
+  when: inventory_hostname in groups['server']
+
+# The security guide checks the rest of these, but its own fixes leave them undone.
+# Nobody belongs to this group, so the only way to become another user is sudo, which keeps a record.
+- name: Create an empty group for su
+  ansible.builtin.group:
+    name: sugroup
+    system: true
+
+- name: Let nobody but root switch user with su
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/su
+    regexp: '^#?auth\s+required\s+pam_wheel\.so'
+    line: "auth\t\trequired\tpam_wheel.so use_uid group=sugroup"
+
+# The account that Ansible logs in with is the only one that needs SSH.
+- name: Let only the lab's own account log in over SSH
+  ansible.builtin.copy:
+    content: "AllowUsers {{ ansible_facts['env']['SUDO_USER'] }}\n"
+    dest: /etc/ssh/sshd_config.d/10-lab.conf
+    mode: "0600"
+    validate: /usr/sbin/sshd -t -f %s
+  register: base_ssh_access
+
+- name: Apply the SSH setting
+  ansible.builtin.systemd_service:
+    name: sshd
+    state: reloaded
+  when: base_ssh_access is changed # noqa: no-handler
+
+# Hardening makes sudo keep a log of every command, which nothing would ever shorten.
+- name: Keep the sudo log from filling the disk
+  ansible.builtin.copy:
+    content: |
+      /var/log/sudo.log {
+          maxsize 10M
+          missingok
+          notifempty
+          create 0600 root root
+      }
+    dest: /etc/logrotate.d/sudo
+    mode: "0644"
+
+- name: Let only root read the audit rules
+  ansible.builtin.file:
+    path: /etc/audit/rules.d/audit.rules
+    mode: "0600"
