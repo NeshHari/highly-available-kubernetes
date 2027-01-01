@@ -134,11 +134,14 @@ the machines needs the internet once, for its own tools.
 [Offline transfer checklist](https://neshhari.github.io/highly-available-kubernetes/offline/#install-it-on-the-offline-side)
 
 [tests/airgap.sh](tests/airgap.sh) installed all eight machines from a bundle, hardened them and repeated three of the failures. It then
-provisioned them again from a newer bundle and checked that the older one was rejected. The first two attempts failed. The third took [72
-minutes](tests/results/airgap.jsonl#L9-L24), including [49 for
-hardening](https://neshhari.github.io/highly-available-kubernetes/offline/#a-delivery-from-start-to-finish). From the first provisioning
-step on, a firewall rule on each machine rejects traffic to the internet. At the end, an HTTPS request to one outside address had to fail on
-all eight.
+provisioned them again from a newer bundle and checked that the older one was rejected. The first two attempts
+[stopped early](tests/results/airgap.jsonl#L1-L8), one because [Argo CD couldn't fetch
+Git](https://neshhari.github.io/highly-available-kubernetes/lessons/#an-offline-install-could-never-finish), and the other, by my notes,
+because the script compared image names wrongly. The third took [72 minutes](tests/results/airgap.jsonl#L9-L24), including [49 for
+hardening](https://neshhari.github.io/highly-available-kubernetes/offline/#a-delivery-from-start-to-finish).
+
+From the first provisioning step on, a firewall rule on each machine rejects traffic to the internet. At the end, an HTTPS request to one
+outside address had to fail on all eight.
 
 ## How it's built
 
