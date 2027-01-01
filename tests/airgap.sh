@@ -2,12 +2,12 @@
 # Rehearses a delivery to a site without internet: builds all eight machines from a signed bundle and the
 # RHEL DVD, hardens them, breaks them, then updates them from a second bundle. It stops at the first
 # problem, so a finished run needed no help. Every step and its time goes to tests/results/airgap.jsonl.
-#   tests/airgap.sh FIRST_BUNDLE SECOND_BUNDLE TRUSTED_SIGNERS
+#   bash tests/airgap.sh FIRST_BUNDLE SECOND_BUNDLE TRUSTED_SIGNERS
 # It needs its own lab, so set LAB_PREFIX, LAB_VIP and LAB_STATE_DIR first (see lab.env).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
-[[ $# == 3 ]] || die "usage: tests/airgap.sh FIRST_BUNDLE SECOND_BUNDLE TRUSTED_SIGNERS"
+[[ $# == 3 ]] || die "usage: bash tests/airgap.sh FIRST_BUNDLE SECOND_BUNDLE TRUSTED_SIGNERS"
 : "${LAB_PREFIX:?}" "${LAB_VIP:?}" "${LAB_STATE_DIR:?}"
 export LAB_OFFLINE=yes SCAN_PROFILE=cis FAILOVER_LABEL="offline, hardened" LAB_TRUSTED_SIGNERS=$3
 lab=$here/lab

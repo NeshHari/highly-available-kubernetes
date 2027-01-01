@@ -42,6 +42,14 @@ for (const drawing of document.querySelectorAll(".md-typeset p > img:not(#stage 
   link.textContent = "Open full diagram";
   link.setAttribute("aria-label", "Open full diagram: " + drawing.alt);
   drawing.after(link);
+  drawing.addEventListener("click", () => link.click());
+  // The two charts have a second drawing for narrow screens, with text that is large enough there.
+  if (/\/(logins|takeover)\.svg$/.test(link.pathname)) {
+    const narrow = matchMedia("(max-width: 36rem)");
+    const fit = () => (drawing.src = narrow.matches ? link.href.replace(".svg", "-small.svg") : link.href);
+    narrow.addEventListener("change", fit);
+    fit();
+  }
 }
 
 // Without WebGL the home page shows the drawing alone, so it needs a full-size view too.
@@ -51,13 +59,14 @@ if (drawn) {
   drawn.after(link);
 }
 
-// On phones, tables with many columns or long texts turn into cards. The style sheet needs each column's name for that.
+// On phones, tables with many columns, long texts or long names turn into cards. The style sheet needs each column's name for that.
 for (const table of document.querySelectorAll(".md-typeset table:not([class])")) {
   const heads = [...table.querySelectorAll("thead th")].map((head) => head.textContent.trim());
   const cells = [...table.querySelectorAll("tbody td")];
   for (const cell of cells) if (cell.textContent.trim().length < 12) cell.dataset.tight = ""; // keeps "44–64 s" on one line
   const longest = Math.max(...cells.filter((cell) => cell.cellIndex > 0).map((cell) => cell.textContent.trim().length));
-  if (heads.length < 4 && !(heads.length === 3 && longest > 24)) continue;
+  const longName = cells.some((cell) => cell.cellIndex === 0 && /\S{20}/.test(cell.textContent));
+  if (heads.length < 4 && !(heads.length === 3 && longest > 24) && !longName) continue;
   for (const cell of cells) cell.dataset.label = heads[cell.cellIndex];
   table.dataset.stack = "";
   if (longest <= 24) table.dataset.short = "";

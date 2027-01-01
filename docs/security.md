@@ -1,12 +1,11 @@
 # Security
 
 I hardened the machines with the fixes from RHEL's own security guide. In OpenSCAP scans, they passed 50 to 51% of the CIS Level 2 checks before
-and 93 to 95% afterwards. The biggest gaps are under [remaining risks](#remaining-risks).
+and 93 to 95% afterwards. These counts don't establish compliance with CIS or STIG. [Remaining risks](#remaining-risks)
 
 ## Scan results { #hardening-results }
 
-`./lab scan` runs OpenSCAP with the guide from the RHEL DVD, and `./lab harden` applies the guide's fixes for the rules that failed. A scan result
-doesn't certify a machine as compliant.
+`./lab scan` runs OpenSCAP with the guide from the RHEL DVD, and `./lab harden` applies the guide's fixes for the rules that failed.
 
 **CIS Level 2, server profile.** These are the eight machines [installed offline](offline.md), which were hardened for this profile only.
 [The results](../tests/results/hardening.jsonl#L58-L73) list every rule that failed.
@@ -67,35 +66,36 @@ checks that this is on.
 
 ## Network access
 
-Every machine runs firewalld and has SELinux set to enforcing. The table lists what the firewalls allow from other machines. "Anywhere" means any host
-that can reach the lab's network.
+Every machine runs firewalld and has SELinux set to enforcing. The table lists the connections that the lab's own firewall rules are there for, and
+"anywhere" means any host that can reach the lab's network. It isn't a full list of what gets through: firewalld's predefined zones also accept a
+few standard services. `firewall-cmd --list-all-zones` shows the rules in force on a machine.
 
 | Destination | Port | Allowed from | What the service asks for |
 |---|---|---|---|
 | Load balancers | 443, HTTPS | Anywhere | Nothing for Keycloak's public pages, and a password or token for the rest |
-| Load balancers | 80, HTTP | Anywhere | Nothing. Traefik answers 404, and HAProxy uses that as its health check |
-| Load balancers | 6443, Kubernetes API | Anywhere | A client certificate or token |
+| Load balancers | 80, HTTP | Anywhere | Nothing. Traefik answers 404. HAProxy's health check accepts anything but a server error |
+| Load balancers | 6443, Kubernetes API | Anywhere | A client certificate or token. HAProxy's health check has neither, and accepts a 401 as a sign of life |
 | Load balancers | 636, directory over TLS | Kubernetes servers | Directory credentials |
 | Load balancers | VRRP | The other load balancer | Nothing |
 | Directory servers | 636, directory over TLS | Load balancers | Directory credentials |
 | Directory servers | All | The other directory server | Kerberos for replication, which uses changing ports |
 | Backup server | 8333, S3 over TLS | Kubernetes servers | A backup key |
-| Kubernetes servers | 6443, etcd and the other ports that K3s uses between servers | Each other and the load balancers | Depends on the service. Traffic between Pods isn't encrypted |
+| Kubernetes servers | 6443, etcd and the other ports that K3s uses between servers | Each other and the load balancers | Depends on the service. The Pod network itself doesn't encrypt traffic |
 | Kubernetes servers | 80 and 443 | Anywhere | The same as on the load balancers. K3s publishes these ports ahead of firewalld's rules |
 | Every machine | 22, SSH | Anywhere | The lab's SSH key |
 
 Offline, the load balancers also serve the time on port 123, and Git over SSH with Argo CD's own key.
 
 HAProxy passes TLS connections through and holds no private key for the login site. As long as clients check the certificate, a compromised load
-balancer can cut or redirect connections but not read them. Keycloak checks the certificates of PostgreSQL and the directory.
+balancer can cut or redirect connections but not read them. Keycloak connects to PostgreSQL and to the directory over TLS, and checks their certificates.
 
 ## Remaining risks
 
 - **Updates.** Packages come from the DVD and the machines aren't registered with Red Hat, so security fixes arrive only with a newer DVD.
 - **Backups on disk.** They are encrypted in transit but not at rest. PostgreSQL's key can also delete its backups, because that is how old
   ones are removed.
-- **Secrets on one Mac.** The state directory isn't backed up. The running lab has copies of what it uses, but rebuilding it or restoring etcd takes
-  the originals, such as the K3s token and the backup keys.
+- **Secrets on one Mac.** The state directory isn't backed up. The certificate authority's key and several passwords are also Kubernetes Secrets, so
+  encrypted copies are in the etcd snapshots. But restoring a snapshot takes the original K3s token and the backup key from the state directory.
 - **Plain HTTP inside the cluster.** Traefik talks to Keycloak without TLS. The traffic normally stays on one server, but crosses
   the network if that server's Keycloak is down.
 - **No central logging.** Each machine keeps only its own audit log.

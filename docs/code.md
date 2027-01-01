@@ -14,19 +14,18 @@ status it also runs commands on them directly, over SSH.
 | [image](../image) | The kickstart file for the RHEL disk image |
 | [docs](../docs) | These pages, and the script that draws the diagrams |
 
-## From a failure to a result
-
-This is what happens during `./lab failover database`:
+## What `./lab failover database` does { #from-a-failure-to-a-result }
 
 1. `cmd_failover` in [lab](../lab) runs `./lab verify`, then calls `run_failover` in [tests/failover.sh](../tests/failover.sh).
 2. `run_failover` finds the server with the PostgreSQL primary and starts six clients on another server. The Kubernetes client is
    [probe.sh](../tests/probe.sh), and the other five are in [probe_net.py](../tests/probe_net.py). Each writes a line with the time
    and result of every attempt.
-3. Once every client has logged ten successes, it stops the virtual machine with `limactl stop --force`.
-4. The clients keep going until their requests have been stable for a while, or for three minutes at most. The login clients
-   then use the refresh token of every login that succeeded.
-5. `worst_gap` calculates the longest time between two successes for each client. If a client never succeeded again, its last attempt ends the gap.
-6. One line is added to [failover.jsonl](../tests/results/failover.jsonl). Then the machine is started again.
+3. When each client's log has ten successes, it stops the virtual machine with `limactl stop --force`. The 12 refresh loops share one log.
+4. Each loop stops when more than 30 seconds have passed since then and its own last 50 requests have succeeded, or three minutes after it
+   started. A login client then tries its saved refresh tokens for up to a minute.
+5. The machine is started again, and the test waits until its main service is running.
+6. `worst_gap` calculates the longest time between two successes for each client. If a client never succeeded again, its last attempt ends the gap.
+7. One line is added to [failover.jsonl](../tests/results/failover.jsonl). Its `date` is the time of this step, minutes after the power cut.
 
 [Run 96](../tests/results/failover.jsonl#L96) had the longest outage on the finished system. Its line, with some fields left out:
 
@@ -50,12 +49,13 @@ This is what happens during `./lab failover database`:
 
 | Field | Meaning |
 |---|---|
-| `outage_ms_max` | Longest gap between writes to the Kubernetes API, in milliseconds |
+| `outage_ms_max` | Longest gap between two successful writes to the Kubernetes API, in milliseconds |
 | `login_`, `directory_` and `session_outage_ms_max` | The same for local logins, staff logins and session refreshes |
-| `recovered` | Whether the last attempt in every client's log succeeded |
+| `recovered` | Whether the last attempt in each of the six logs succeeded. The 12 sessions share one log, so this doesn't check each of them |
 | `failed_logins` | Local logins that failed during the whole run |
-| `lost_logins` | Logins that succeeded, but whose refresh token was rejected at the end |
-| `unchecked_logins` | Logins that succeeded, but whose refresh token got no answer within a minute |
+| `lost_logins` | Local logins that succeeded, but whose refresh token was refused at the end with an answer other than a server error |
+| `unchecked_logins` | Local logins whose refresh token hadn't been checked when that minute was over |
+| `failed_`, `lost_` and `unchecked_directory_logins` | The same for staff logins, which count only if the token names the group `engineers` |
 
 `./lab failover split` adds the confirmed and lost database writes, and saves what each PostgreSQL instance answered around the cut in
 [tests/results/split](../tests/results/split).
@@ -100,6 +100,13 @@ one machine at a time, and the others take their whole group at once.
 `./lab check` needs no virtual machines. It runs in GitHub Actions on pull requests and on every push to `main`. It lints the Bash, YAML and Ansible
 code. It also runs [selftest.sh](../tests/selftest.sh), which feeds the measuring scripts simulated logs with a known outage and checks the result.
 
-`./lab verify` tests the running lab. Among other things, it checks that every clock follows a time server, one load balancer holds the virtual IP,
-all three servers vote in etcd, both PostgreSQL replicas are streaming, and Argo CD has installed the newest commit. It also looks for backups and logs
-in with a local and a staff account. The full list is in [verify.yml](../ansible/playbooks/verify.yml).
+`./lab verify` tests the running lab. Among other things, it checks that:
+
+- chrony on every machine reports `Leap status : Normal`. This doesn't show which clock it follows
+- exactly one load balancer holds the virtual IP
+- all three servers vote in etcd, and both PostgreSQL replicas are streaming
+- Argo CD shows every application as `Synced` and `Healthy`, at the newest commit that this clone knows from GitHub. If the two differ, run `git fetch`
+  first. Offline, the commit is the one in the lab's own copy
+- there are backups, and a local and a staff account can log in
+
+The full list is in [verify.yml](../ansible/playbooks/verify.yml).

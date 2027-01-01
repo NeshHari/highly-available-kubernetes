@@ -33,7 +33,11 @@ In [lab.env](../lab.env), replace `NeshHari` in the `GITOPS_REPO` line with your
 ./lab setup
 ```
 
-**3. Set the path of the DVD.** In `private.env` in the state directory, write the full path after `RHEL_ISO=`.
+**3. Set the path of the DVD.** In `private.env` in the state directory, write the full path in quotes:
+
+```bash
+RHEL_ISO="/Users/you/Downloads/rhel-10.3-aarch64-dvd.iso"
+```
 
 **4. Register Argo CD's key.** This adds a read-only deploy key to your fork.
 
@@ -61,9 +65,9 @@ In [lab.env](../lab.env), replace `NeshHari` in the `GITOPS_REPO` line with your
 ./lab verify
 ```
 
-`./lab verify` stops at the first check that fails. It has passed if it ends with `failed=0` for every machine. By then a local and a staff account
-have logged in through the virtual IP, both PostgreSQL replicas are streaming, all three servers are voting in etcd, and backups exist.
-[The full list](../ansible/playbooks/verify.yml) is in the playbook.
+`./lab verify` has passed if the command succeeds and its last lines show `unreachable=0` and `failed=0` for all eight machines. By then a local and a
+staff account have logged in through the virtual IP, both PostgreSQL replicas are streaming, all three servers are voting in etcd, and backups
+exist. [All checks](../ansible/playbooks/verify.yml)
 
 The virtual IP is on Lima's internal network, so a browser on the Mac can't open it directly. To see an answer from Keycloak yourself, request the
 `demo` realm's public details from one of the machines. This only shows that Keycloak can be reached:
@@ -133,10 +137,11 @@ run](offline.md#a-delivery-from-start-to-finish).
 
 | Symptom | What to do |
 |---|---|
-| `./lab provision` stopped with an error | Fix the cause that Ansible names in the failed task, then run it again. It's written to be repeated |
+| `./lab provision` stopped with an error | Look for the first line that starts with `fatal:`, which names the machine, and the `TASK` line above it. After a fix, the same command can be run again |
+| Argo CD can't read Git in an offline lab | Check the `git` account in [this incident](lessons.md#an-offline-install-could-never-finish), and the ApplicationSet with `./lab kubectl describe applicationset platform --namespace=argocd` |
 | `./lab verify` fails just after a start | Wait a minute and repeat it. Keycloak is usually the last to become ready |
 | A change under `gitops` has no effect | Check that it is pushed. Argo CD reads GitHub, from the branch that was checked out during `./lab provision` |
-| Certificate errors after the Mac slept | The machines' clocks may be behind. Compare them with `./lab ssh cp1 chronyc tracking`, and wait until they are synchronised |
+| Certificate errors after the Mac slept | The machines' clocks may be behind. Run `./lab ssh cp1 chronyc tracking`, and the same for the other seven machines, and wait until each shows `Leap status : Normal` |
 | A Keycloak update doesn't finish | Follow [these steps](decisions.md#if-a-keycloak-update-gets-stuck) |
 
 ## Publish the website

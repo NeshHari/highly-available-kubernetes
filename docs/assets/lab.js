@@ -69,7 +69,10 @@ function start(stage) {
   const measured = make("span");
   const hold = make("button", "hold");
   hold.type = "button";
-  foot.append(measured, hold);
+  const back = make("button", "hold", "Back to result"); // shown when a result further down has started this
+  back.type = "button";
+  back.hidden = true;
+  foot.append(measured, back, hold);
   picture.append(canvas, names);
   desk.append(strip, caption, foot);
   stage.replaceChildren(picture, desk);
@@ -112,20 +115,21 @@ function start(stage) {
   const send = (route, color = "work", more = {}) => dots.push({ route, color, age: 0, ...more });
   const copies = () => SERVERS.filter((id) => id !== main && !off.has(id));
 
+  const ROLES = { front: "Virtual IP", main: "Primary" };
   const SCENES = {
     all: {
       turn: 0.62, tilt: 0.56, tray: [1.5, 4.2],
       show: { lb1: [-4.3, -1.35], lb2: [-4.3, 1.35], cp1: [0, -2.7], cp2: [0, 0], cp3: [0, 2.7], dc1: [4.3, -2.7], dc2: [4.3, 0], backup: [4.3, 2.9] },
       people: [-7.4, 0],
       wires: [[-7, 0, -1.5, 0], [-4.3, -1.35, -4.3, 1.35], [1.5, 0, 4.3, 0], [4.3, -2.7, 4.3, 2.9]],
-      labels: [["Load balancers", -4.3, 3], ["Kubernetes", 0, 4.95], ["Directories", 6.2, -1.2], ["Backup", 4.3, 4.5], ["Users", -7.4, 1.6], ["Virtual IP", "front"], ["Primary", "main", 0, "0%"]],
+      labels: [["Load balancers", -4.3, 3], ["Kubernetes", 0, 4.95], ["Directories", 6.2, -1.2], ["Backup", 4.3, 4.5], ["Users", -7.4, 1.6], ["", "front"], ["", "main", 0, "0%"]],
       every: 0.7,
       dot: login,
       small: {
         turn: 0.32, tilt: 0.76, tray: [1.6, 4.9],
         show: { lb1: [-3.5, -1.7], lb2: [-3.5, 1.7], cp1: [0, -3.2], cp2: [0, 0], cp3: [0, 3.2], dc1: [3.5, -3.2], dc2: [3.5, -0.4], backup: [3.6, 4.3] },
         people: null, wires: [[-6, 0, -1.6, 0], [-3.5, -1.7, -3.5, 1.7], [1.6, 0, 3.5, 0], [3.5, -3.2, 3.5, 4.3]],
-        labels: [["Load balancers", -4.6, 3.75, "var(--balancer-offset, -50%)"], ["Kubernetes", 0, 5.8], ["Directories", 4.1, 1.25], ["Backup", 3.6, 6], ["Virtual IP", "front"], ["Primary", "main"]],
+        labels: [["Load balancers", -4.6, 3.75, "var(--balancer-offset, -50%)"], ["Kubernetes", 0, 5.8], ["Directories", 4.1, 1.25], ["Backup", 3.6, 6], ["", "front", 0, "-100%"], ["", "main"]],
       },
     },
     front: {
@@ -208,7 +212,7 @@ function start(stage) {
       story: () => {
         const gone = scene.turn++ % 2 ? "dc2" : "dc1";
         return [
-          [4.5, "Keycloak checks staff passwords with either directory server."],
+          [4.5, "Keycloak checks staff passwords with either directory server, through HAProxy (not shown)."],
           [4.5, `${gone} stops. HAProxy sends every check to ${other(DIRECTORIES, gone)}.`, () => off.add(gone)],
           [3, `${gone} is back and copies the changes it missed.`, () => off.delete(gone)],
         ];
@@ -254,11 +258,13 @@ function start(stage) {
     const inside = [people, at(front, 1), at(server, TRAEFIK)];
     if (off.has(front)) return fail(people, at(front, 1));
     if (!majority()) return fail(...inside);
-    inside.push(at(server, KEYCLOAK), at(directory ?? "dc1"));
+    // HAProxy picks the directory server, so the password check passes through the load balancer once more.
+    inside.push(at(server, KEYCLOAK), at(front, 1), at(directory ?? "dc1"));
     if (!directory) return fail(...inside);
-    inside.push(at(server, KEYCLOAK), at(main, POSTGRES));
+    inside.push(at(front, 1), at(server, KEYCLOAK), at(main, POSTGRES));
     if (off.has(main)) return fail(...inside);
-    send([...inside, at(copies()[0], POSTGRES), at(server, TRAEFIK), at(front, 1), people], "work", { through: [front, server, directory, main], safe: inside.length });
+    const reply = [at(main, POSTGRES), at(server, KEYCLOAK), at(server, TRAEFIK), at(front, 1), people];
+    send([...inside, at(copies()[0], POSTGRES), ...reply], "work", { through: [front, server, directory, main], safe: inside.length });
   }
   // The strip under the model gets one block for each login: full if it got through, low and red if not
   const BLOCKS = 32;
@@ -284,11 +290,11 @@ function start(stage) {
   const roles = { balancer: () => front, primary: () => main, server: () => SERVERS.find((id) => id !== main), directory: () => "dc1", backup: () => "backup" };
   // What the tests on the finished system measured (docs/failures.md). The model itself is much faster.
   const MEASURED = {
-    balancer: "Measured: no staff login for 1.2 to 2.3 s.",
-    primary: "Measured: no staff login for 44 to 66 s.",
-    server: "Measured: no staff login for up to 0.7 s.",
-    directory: "Measured: no staff login for 1.2 to 2.3 s.",
-    backup: "Measured: no login was interrupted.",
+    balancer: "Measured gap in staff logins: 1.2 to 2.3 s.",
+    primary: "Measured gap in staff logins: 44 to 66 s.",
+    server: "Measured gap in staff logins: 0.31 to 0.71 s.",
+    directory: "Measured gap in staff logins: 1.2 to 2.3 s.",
+    backup: "Measured gap in staff logins: 0.32 s.",
   };
   let tried = 0;
   function attempt(role) {
@@ -357,6 +363,7 @@ function start(stage) {
     words.classList.remove("new");
     void words.offsetWidth; // so that the same small animation starts again
     words.classList.add("new");
+    for (const [id, machine] of Object.entries(machines)) machine.tag.classList.toggle("told", view === "all" && new RegExp(`\\b${id}\\b`).test(text));
   }
   function act(number) {
     story.number = number;
@@ -382,8 +389,9 @@ function start(stage) {
   }
   control.addEventListener("click", () => {
     if (!SCENES[view].story) {
-      if (off.size) restore();
-      else attempt(["primary", "balancer", "directory", "server"][tried++ % 4]);
+      if (off.size) return restore();
+      back.hidden = true;
+      attempt(["primary", "balancer", "directory", "server"][tried++ % 4]);
     } else if (CALM.matches) next();
     else {
       paused = !paused;
@@ -396,10 +404,16 @@ function start(stage) {
     label();
     wake();
   });
+  let result = null; // the button of the test result that the visitor came from
+  back.addEventListener("click", () => {
+    back.hidden = true;
+    result.closest(".run").scrollIntoView({ block: "center", behavior: CALM.matches ? "auto" : "smooth" });
+    result.focus({ preventScroll: true });
+  });
   const SIMULATED = "A simulation. Time is compressed.";
   const invite = () => {
     measured.textContent = SIMULATED;
-    tell(CALM.matches ? "Press a power button to switch a machine off." : "Each light is a staff login. Press a power button to switch a machine off.");
+    tell(CALM.matches ? "Press a power button to switch a machine off." : small ? "Each light is a staff login." : "Each light is a staff login. Press a power button to switch a machine off.");
   };
 
   function open(name, now) {
@@ -413,6 +427,7 @@ function start(stage) {
       names.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 460, duration: 220, fill: "backwards" });
     }
     measured.textContent = SIMULATED;
+    back.hidden = true;
     [off, dots, scene, handover, paused] = [new Set(), [], { turn: 0 }, null, CALM.matches];
     [front, main, nextDot, asked] = ["lb1", "cp1", 0.5, 0];
     [lock.here.goal, lock.left.goal] = [0, 1];
@@ -666,9 +681,13 @@ function start(stage) {
       } else if (element.spot[0] === "address") put(element, [address.x.value, address.y.value + 0.75, address.z.value], matrix, address.here.value > 0.7);
       else if (element.spot[0] === "lock") put(element, [0, 0, 3.85], matrix, lock.here.value > 0.7);
       else if (element.spot[0] === "front" || element.spot[0] === "main") { // the machine that has the role now
-        const { id, x, z, here } = machines[element.spot[0] === "front" ? front : main];
-        const above = small || id === front;
-        const spot = above ? [x.value, layerAt(id, id === front ? 1 : TRAEFIK).y + (small ? 1.5 : 1.15), z.value] : [x.value + WIDE + 0.25, layerAt(id, POSTGRES).y, z.value];
+        const role = element.spot[0];
+        const { id, x, z, here } = machines[role === "front" ? front : main];
+        element.textContent = `${ROLES[role]}${small && role === "front" ? "\n" : " "}on ${id}`;
+        // On a phone the names stay beside and above the group, clear of the power buttons
+        let spot = [x.value + WIDE + 0.25, layerAt(id, POSTGRES).y, z.value];
+        if (small) spot = role === "front" ? [x.value - WIDE - 0.2, layerAt(id, 1).y, z.value] : [machines.cp1.x.value, 3.7, machines.cp1.z.value];
+        else if (role === "front") spot = [x.value, layerAt(id, 1).y + 1.15, z.value];
         put(element, spot, matrix, here.value > 0.7 && !off.has(id));
       } else put(element, [element.spot[0], 0, element.spot[1]], matrix);
     }
@@ -795,6 +814,7 @@ function start(stage) {
         if (wanted !== request || performance.now() > end) return; // another button was pressed, or the visitor went elsewhere
         if (Math.abs(scrollY - goal) > 2 || view !== "all") return requestAnimationFrame(check);
         control.focus({ preventScroll: true });
+        [result, back.hidden] = [press, false];
         setTimeout(() => wanted === request && attempt(run.dataset.stop), CALM.matches ? 0 : 350);
       };
       check();

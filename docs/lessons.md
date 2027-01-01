@@ -20,7 +20,7 @@ repository.
 ## Logins stayed down after the database had recovered { #nobody-could-log-in-after-a-failover }
 
 In [run 60](../tests/results/failover.jsonl#L60) the PostgreSQL primary was replaced, but logins stayed down for about 16 minutes by my notes.
-The test stops after 3, so its record shows 117 seconds and `"recovered":false`.
+The login client stops 3 minutes after it was started, 117 seconds into the gap, so the record says 117 seconds and `"recovered":false`.
 
 **Probable cause.** Keycloak checks its idle database connections every two minutes. Its read timeout applies to a connection only once it has
 been used. If the primary's server died just before a check, the check could wait on an unused connection until Linux gave up on it. The
@@ -32,7 +32,7 @@ To provoke the fault, I timed the power cut to one second before the check:
 | Setting | Result |
 |---|---|
 | No read timeout | By my notes, one of the two remaining Keycloak instances got stuck ([run 65](../tests/results/failover.jsonl#L65)) |
-| `socketTimeout=2` | Neither got stuck, and local logins returned after 35 to 39 seconds ([runs 66 to 68](../tests/results/failover.jsonl#L66-L68)) |
+| `socketTimeout=2` | By my notes, neither got stuck. The gap in local logins was 35 to 39 seconds ([runs 66 to 68](../tests/results/failover.jsonl#L66-L68)) |
 
 **Fix.** `socketTimeout` is a setting of the PostgreSQL JDBC driver, which ends any read that blocks for longer than two seconds. It's set in
 [keycloak.yaml](../gitops/keycloak/keycloak.yaml).
@@ -42,15 +42,17 @@ To provoke the fault, I timed the power cut to one second before the check:
 After one power cut, the test's DNS lookups failed for 6 minutes and 3 seconds and its web requests for 6 minutes and 12
 ([run 30](../tests/results/failover.jsonl#L30)). The other two servers were still running.
 
-**Cause.** K3s runs one CoreDNS pod and one Traefik pod by default, and both were on that server. Kubernetes replaces a pod only after its
-node has been unreachable for five minutes.
+**Cause.** K3s runs one CoreDNS pod and one Traefik pod by default, and both were on that server. Both had Kubernetes' default toleration, so
+they were replaced only after their node had been unreachable for five minutes.
 
-**Fix.** Both now run on every server. Pods prefer the CoreDNS on their own node, and HAProxy decides which Traefik gets a connection. In the
-same test, DNS wasn't interrupted, and web requests had a gap of about half a second.
+**Fix.** Traefik now runs as a DaemonSet, and CoreDNS has three replicas. `./lab verify` checks that they are on three different servers. Pods
+prefer the CoreDNS on their own node, and HAProxy decides which Traefik gets a connection. In the same test, DNS then had no gap above 0.05 seconds,
+and web requests had one of about half a second.
 
 ## A healthy primary shut itself down { #a-healthy-database-shut-itself-down }
 
-I had shortened the primary's lease, and the gap in logins had come down from about a minute to between 29 and 39 seconds. Then
+I had shortened the primary's lease, and when I powered off its server, the gap in logins was 29 to 39 seconds
+([runs 40 to 42](../tests/results/failover.jsonl#L40-L42)). Then
 [run 45](../tests/results/failover.jsonl#L45) powered off the etcd leader, on a server that only had a replica, and logins still stopped for 22 seconds.
 
 **Cause.** The primary renews its lease through the Kubernetes API. By my notes, the etcd election held up one renewal for about 7 seconds, and I
@@ -105,7 +107,7 @@ After I had restarted the two directory servers one after the other, `./lab veri
 **Cause.** One server had tried to send a change while the other was restarting. Samba waits five minutes before it tries again. Until then, the
 change exists on one server only.
 
-**Fix.** The retry interval is 30 seconds. That shortens the risk without removing it.
+**Fix.** Samba now tries again after 30 seconds. Until the retry succeeds, a change can still be on one server only.
 
 ## Servers couldn't reach the cluster's DNS { #servers-couldnt-find-their-own-cluster }
 
@@ -139,4 +141,4 @@ separate counts now, and both have been zero since [run 61](../tests/results/fai
 **etcd voting.** The first etcd restores looked faster than they were, because the clock stopped before all three servers could vote again. A new
 member copies the data first and votes later. The test now asks etcd whether all three are voting members.
 
-[The measurements](../tests/measurements.md) say which of these runs the tables leave out.
+[Excluded runs](../tests/measurements.md#notes-on-single-runs)

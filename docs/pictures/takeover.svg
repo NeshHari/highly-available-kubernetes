@@ -36,7 +36,7 @@
 <path d="M764 118 L764 190" fill="none" stroke="#4C4F69" stroke-width="2"/>
 <text x="765" y="210" font-size="16" font-weight="600" fill="#4C4F69" text-anchor="end">49 s</text>
 <text x="765" y="230" font-size="14.5" font-weight="400" fill="#5C5F77" text-anchor="end">Lease</text>
-<text x="765" y="248.85" font-size="14.5" font-weight="400" fill="#5C5F77" text-anchor="end">acquired</text>
+<text x="765" y="248.85" font-size="14.5" font-weight="400" fill="#5C5F77" text-anchor="end">taken</text>
 <path d="M854 118 L854 190" fill="none" stroke="#4C4F69" stroke-width="2"/>
 <text x="855" y="210" font-size="16" font-weight="600" fill="#4C4F69" text-anchor="end">55 s</text>
 <text x="855" y="230" font-size="14.5" font-weight="400" fill="#5C5F77" text-anchor="end">Replica</text>

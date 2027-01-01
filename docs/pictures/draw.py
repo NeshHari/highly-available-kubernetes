@@ -46,9 +46,12 @@ def escape(text):
     return escape_html(text.replace("'", "’"))
 
 
+NORMAL = 330  # before any of the failures, logins were up to 327 ms apart
+
+
 def seconds(milliseconds):
-    if milliseconds < 500:
-        return "None"
+    if milliseconds < 950:
+        return f"{milliseconds / 1000:.2f} s"
     return f"{milliseconds / 1000:.1f} s" if milliseconds < 10000 else f"{milliseconds / 1000:.0f} s"
 
 
@@ -65,8 +68,8 @@ DARK = "@media(prefers-color-scheme:dark){" + "".join(
 
 
 class Picture:
-    def __init__(self, name, height, title, text):
-        self.name, self.height, self.title, self.text, self.parts = name, height, title, text, []
+    def __init__(self, name, height, title, text, width=W):
+        self.name, self.height, self.title, self.text, self.width, self.parts = name, height, title, text, width, []
 
     def add(self, part):
         self.parts.append(part)
@@ -157,11 +160,11 @@ class Picture:
             f'<rect width="14" height="14" fill="{YELLOW}"/><rect width="5" height="14" fill="{INK}" opacity=".26"/></pattern>'
         )
         (HERE / f"{self.name}.svg").write_text(
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {self.height}" width="{W}" height="{self.height}"'
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.width} {self.height}" width="{self.width}" height="{self.height}"'
             f' role="img" aria-labelledby="t d" font-family="Atkinson, \'Helvetica Neue\', Arial, sans-serif">\n'
             f'<title id="t">{escape(self.title)}</title>\n<desc id="d">{escape(self.text)}</desc>\n'
-            f"<style>{faces}{DARK if self.name != 'logins' else ''}</style>\n<defs>{stripes}</defs>\n"
-            f'<rect width="{W}" height="{self.height}" rx="16" fill="{FLOOR}"/>\n' + "\n".join(self.parts) + "\n</svg>\n"
+            f"<style>{faces}{DARK}</style>\n<defs>{stripes}</defs>\n"
+            f'<rect width="{self.width}" height="{self.height}" rx="16" fill="{FLOOR}"/>\n' + "\n".join(self.parts) + "\n</svg>\n"
         )
 
 
@@ -178,7 +181,7 @@ RUNS = [  # log name, what was killed, which client saw it first (some kills nev
 
 
 def read_attempts(logs):
-    """Times count from the last success before the longest gap, which is when the machine died."""
+    """Times count from the last success before the longest gap. The machine died shortly after it."""
 
     def rows(run, client):
         for line in (logs / f"failover-{run}.{client}").read_text().splitlines():
@@ -207,6 +210,7 @@ def read_runs():
         run = json.loads(line)
         worked = run["worked_ms"]
         run["gap"] = max(zip(worked, worked[1:]), key=lambda pair: pair[1] - pair[0])
+        run["normal"] = run["longest_gap_ms"] <= NORMAL
         yield run
 
 
@@ -217,7 +221,8 @@ def logins():
     gaps = [seconds(run["longest_gap_ms"]) for run in runs]
     p = Picture(
         "logins", bottom + 78, "Staff logins while a machine is killed, one mark for each attempt",
-        "Six strips of recorder paper, one per test. Each mark is one login. The longest time without one: "
+        "Six strips, one per test. Each mark is one login attempt. A red line marks the last success before the gap, and a strip"
+        " turns grey where its test ended. The longest time without a login: "
         + ", ".join(f"{gap} for {run['killed'][0].lower()}{run['killed'][1:]}" for gap, run in zip(gaps, runs)) + ".",
     )  # fmt: skip
 
@@ -238,9 +243,14 @@ def logins():
             p.line([(x(start) - 9, y - 4), (x(66) + 9, y - 4)], PALE, 1.2)
         wide = p.plate(28, y + 13, run["machine"])
         p.say(38 + wide, y + 32, run["killed"], 16.5, 600)
-        if gap != "None":
+        if run["normal"]:
+            p.say(38 + wide, y + 51, "Line: last Kubernetes API success", 13.5, fill=SOFT)
+        else:
             begin, end = (time / 1000 for time in run["gap"])
             p.add(f'<rect x="{x(begin):.1f}" y="{y + 4}" width="{(end - begin) * scale:.1f}" height="46" fill="{RED}" opacity=".16"/>')
+        ended = max(run["worked_ms"] + run["failed_ms"]) / 1000
+        if ended < 66:
+            p.add(f'<rect x="{x(ended) + 2:.1f}" y="{y - 4 + (number == 0) * -4}" width="{x(66) + 8 - x(ended) - 2:.1f}" height="{step - 2 + (number == 0) * 4}" fill="{FLOOR}"/>')
         for key, color, height in (("worked_ms", BLUE, 38), ("failed_ms", RED, 16)):
             marks = "".join(
                 f"M{x(time / 1000):.1f} {y + 27 - height / 2:g}v{height}"
@@ -248,14 +258,56 @@ def logins():
                 if start * 1000 <= time <= 66000
             )
             p.add(f'<path d="{marks}" stroke="{color}" stroke-width="1.2" fill="none"/>')
-        p.say(932, y + 35, gap, 24, 600, SOFT if gap == "None" else RED, "end")
+        p.say(932, y + 35, gap, 24, 600, SOFT if run["normal"] else RED, "end")
     p.line([(x(0), top - 18), (x(0), bottom + 8)], RED, 3)
-    p.say(x(0), bottom + 26, "Killed", 15, 600, RED, "middle")
+    p.say(x(0), bottom + 26, "Last success", 15, 600, RED, "middle")
     p.box(28, bottom + 46, 3, 16, BLUE, r=0)
     p.say(38, bottom + 59, "Worked", 15, fill=SOFT)
     p.box(104, bottom + 50, 3, 8, RED, r=0)
     p.say(114, bottom + 59, "Failed", 15, fill=SOFT)
-    p.say(932, bottom + 59, "One run each, on hardened machines. A test ends 30 seconds after the kill if all is well.", 14.5, fill=SOFT, anchor="end")
+    p.box(176, bottom + 46, 26, 16, FLOOR, LINE, r=2, width=1)
+    p.say(210, bottom + 59, "Test ended", 15, fill=SOFT)
+    p.say(932, bottom + 59, "One run each. The moment of the power cut wasn't recorded: it follows the last success.", 14.5, fill=SOFT, anchor="end")
+    p.save()
+
+
+def logins_small():
+    """The same for a phone, with each name above its strip."""
+    runs = list(read_runs())
+    top, step, left, start, scale, width = 84, 82, 20, -3, 5.07, 390
+    bottom = top + step * len(runs)
+    p = Picture("logins-small", bottom + 104, "Staff logins while a machine is killed", "A narrow version of logins.svg.", width)
+
+    def x(second):
+        return left + (second - start) * scale
+
+    p.say(20, 36, "Staff logins during each failure", 20, 600)
+    p.say(20, 60, "Each mark is one login attempt.", 15, fill=SOFT)
+    for number, run in enumerate(runs):
+        y, gap = top + step * number, seconds(run["longest_gap_ms"])
+        wide = p.plate(20, y, run["machine"], 14)
+        p.say(28 + wide, y + 17, run["killed"], 15, 600)
+        p.say(370, y + 17, gap, 17, 600, SOFT if run["normal"] else RED, "end")
+        p.box(x(start), y + 31, 69 * scale, 36, FLOOR, LINE, r=3, width=1)
+        ended = min(max(run["worked_ms"] + run["failed_ms"]) / 1000, 66)
+        p.box(x(start), y + 31, (ended - start) * scale + 2, 36, WHITE, r=3)
+        if not run["normal"]:
+            begin, end = (time / 1000 for time in run["gap"])
+            p.add(f'<rect x="{x(begin):.1f}" y="{y + 31}" width="{(end - begin) * scale:.1f}" height="36" fill="{RED}" opacity=".16"/>')
+        for key, color, height in (("worked_ms", BLUE, 28), ("failed_ms", RED, 12)):
+            marks = "".join(f"M{x(time / 1000):.1f} {y + 49 - height / 2:g}v{height}" for time in run[key] if start * 1000 <= time <= 66000)
+            p.add(f'<path d="{marks}" stroke="{color}" stroke-width="1" fill="none"/>')
+        p.line([(x(0), y + 28), (x(0), y + 70)], RED, 2.5)
+    p.say(x(start), bottom + 8, "Last success", 14, 600, RED)
+    for second in range(20, 61, 20):
+        p.say(x(second), bottom + 8, f"{second} s", 14, fill=SOFT, anchor="middle")
+    p.box(20, bottom + 28, 3, 16, BLUE, r=0)
+    p.say(30, bottom + 41, "Worked", 14, fill=SOFT)
+    p.box(96, bottom + 32, 3, 8, RED, r=0)
+    p.say(106, bottom + 41, "Failed", 14, fill=SOFT)
+    p.box(164, bottom + 28, 24, 16, FLOOR, LINE, r=2, width=1)
+    p.say(196, bottom + 41, "Test ended", 14, fill=SOFT)
+    p.say(20, bottom + 68, ["One run each. The moment of the power cut wasn't", "recorded: it follows the last success."], 14, fill=SOFT)
     p.save()
 
 
@@ -406,13 +458,36 @@ def takeover():
             p.say(left + begin * scale + 2, 86, text, 15.5)
     for second, text, anchor in (
         (0, ["Power", "cut"], "start"), (19, ["New", "leader"], "middle"), (30, ["Node", "NotReady"], "end"), (33, ["Failover", "starts"], "start"),
-        (49, ["Lease", "acquired"], "end"), (55, ["Replica", "follows"], "end"), (60, ["First", "login"], "end"),
+        (49, ["Lease", "taken"], "end"), (55, ["Replica", "follows"], "end"), (60, ["First", "login"], "end"),
     ):  # fmt: skip
         x = left + second * scale - 1
         p.line([(x, 118), (x, 190)], INK, 2)
         shift = {"start": -1, "middle": 0, "end": 1}[anchor]
         p.say(x + shift, 210, f"{second} s", 16, 600, anchor=anchor)
         p.say(x + shift, 230, text, 14.5, fill=SOFT, anchor=anchor)
+    p.save()
+
+
+def takeover_small():
+    """The same for a phone, from top to bottom."""
+    top, scale = 84, 7.4
+    p = Picture("takeover-small", 560, "Where a 60-second outage went", "A narrow version of takeover.svg.", 390)
+    p.say(20, 36, "Where a 60-second outage went", 20, 600)
+    p.say(20, 58, "Run 79", 15, fill=SOFT)
+    for begin, end, text in (
+        (0, 19, ["Waiting for a new", "controller manager"]), (19, 30, ["Waiting for the", "node’s heartbeat"]), (30, 33, None),
+        (33, 49, ["The replica waits for", "the old primary’s lease"]), (49, 55, None), (55, 60, None),
+    ):  # fmt: skip
+        p.box(20, top + begin * scale, 46, (end - begin) * scale - 2, "url(#stripes)" if text else BLUE, None, 4)
+        if text:
+            p.say(146, top + (begin + end) / 2 * scale, text, 14.5, fill=SOFT)
+    for second, text in (
+        (0, "Power cut"), (19, "New leader"), (30, "Node NotReady"), (33, "Failover starts"), (49, "Lease taken"), (55, "Replica follows"), (60, "First login"),
+    ):  # fmt: skip
+        y = top + second * scale - 1
+        p.line([(16, y), (78, y)], INK, 2)
+        p.say(88, y + 5, f"{second} s", 15.5, 600)
+        p.say(146, y + 5, text, 15.5, 600)
     p.save()
 
 
@@ -477,9 +552,9 @@ def backups():
     p.module(30, 30, 250, 366, "The cluster")
     p.module(680, 30, 250, 366, "backup", color=TEAL)
     for y, icon, name, notes, folder, kept, there, often, back in (
-        (80, "database", "PostgreSQL", ["Users, sessions,", "settings"], "database/", "Kept for 7 days",
+        (80, "database", "PostgreSQL", ["Users, sessions,", "settings"], "database/", "7-day recovery window",
          "Write-ahead log, continuously", "Full backup at 02:00 UTC", "full backup, then the log"),
-        (238, "trio", "etcd", ["Kubernetes objects"], "cluster/", "Kept for 24 hours",
+        (238, "trio", "etcd", ["Kubernetes objects"], "cluster/", "72 kept, about 24 hours",
          "Snapshot", "Every hour", "newest snapshot"),
     ):  # fmt: skip
         p.box(46, y, 218, 140, BLUE, r=8)
@@ -555,5 +630,5 @@ def offline():
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         read_attempts(pathlib.Path(sys.argv[1]))
-    for draw in (logins, small_ones, machines, login_path, takeover, changes, backups, offline):
+    for draw in (logins, logins_small, small_ones, machines, login_path, takeover, takeover_small, changes, backups, offline):
         draw()

@@ -62,6 +62,6 @@ Argo CD.
 
 **Virtual IP.** An IP address that can move between machines. Here it is `192.168.104.250`.
 
-**VRRP.** The protocol with which the active load balancer announces to the standby that it is running.
+**VRRP.** Virtual Router Redundancy Protocol. The active load balancer sends VRRP announcements to the standby, which takes over when they stop.
 
 **WAL.** PostgreSQL's write-ahead log. Replaying it on top of a full backup restores the database to a later point.

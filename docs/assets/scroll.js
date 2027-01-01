@@ -1,6 +1,6 @@
 // Observe the reading position. The browser owns wheel, touch, keys and history.
 export function tour({ steps, stage, narrow, move }) {
-  const titles = ["Overview", "Load balancers", "Servers", "PostgreSQL", "Directory", "Backups"];
+  const titles = ["All", "Balancers", "Servers", "Database", "Directory", "Backups"];
   const nav = document.createElement("nav");
   nav.className = "scenes";
   nav.setAttribute("aria-label", "Model scenes");

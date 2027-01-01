@@ -52,7 +52,7 @@ Step 5 depends on a single PostgreSQL primary, so [losing its server](failures.m
 | Staff names, passwords and groups | Samba, on two servers | The other server has everything except changes that hadn't been replicated yet |
 | Application configuration | Git | Unaffected |
 | Machine configuration | Ansible, in this repository | Unaffected. A replacement is provisioned from it |
-| Keys and passwords | The state directory on the operator's Mac, and copies on the machines that use them | [Not backed up](security.md#remaining-risks) |
+| Keys and passwords | The state directory on the operator's Mac. What the cluster uses is also in Kubernetes Secrets | The state directory [isn't backed up](security.md#remaining-risks). Kubernetes Secrets are in etcd and its snapshots |
 
 Traefik, HAProxy and Argo CD keep no state of their own that has to be restored.
 

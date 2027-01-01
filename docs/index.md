@@ -16,13 +16,19 @@ hide:
 
 # Highly available Keycloak on Kubernetes
 
-I built a login service on eight RHEL 10 virtual machines on one Mac, and powered off each of them in turn.
+I built a login service on eight RHEL 10 virtual machines on one Mac and powered off each of them in turn. Over 15 power cuts, these were
+the longest gaps between two logins with a local Keycloak account, and with a staff account from a Samba directory:
 
-**Losing the server with the PostgreSQL primary interrupted logins for 44 to 64 seconds, or up to 66 for staff accounts. Losing any
-other machine interrupted them for at most 1.9 seconds, or 2.3 for staff.**
+Server with the PostgreSQL primary off<br>
+<span>Local <b>44–64&nbsp;s</b></span> <span>Staff <b>44–66&nbsp;s</b></span>
+{ .gaps .big }
 
-These are the longest gaps between successful logins in 15 power cuts. After each of the last 40 test runs, every login that had
-succeeded was still valid. 27 of those runs included staff accounts.
+Any other machine off<br>
+<span>Local <b>up to 1.9&nbsp;s</b></span> <span>Staff <b>up to 2.3&nbsp;s</b></span>
+{ .gaps .big }
+
+Across 40 tests on several versions of the lab, every login that had succeeded could still be refreshed at the end. All 40 tested local
+logins, and 27 also staff logins.
 { .second }
 
 [Test results](#test-results){ .go .first } [Code on GitHub](https://github.com/NeshHari/highly-available-kubernetes){ .go }
@@ -46,7 +52,7 @@ Two load balancers, three Kubernetes servers, two directory servers and a backup
 
 ## Two load balancers share one IP address
 
-All traffic goes to a virtual IP that Keepalived assigns to one load balancer. The active one announces itself to the standby every
+Clients connect to a virtual IP that Keepalived assigns to one load balancer. The active one announces itself to the standby every
 0.3 seconds.
 
 After about three missed announcements, the standby takes the address. Clients keep using the same URL.
@@ -70,8 +76,8 @@ I put CoreDNS and Traefik on every server after [one power cut had taken both of
 
 PostgreSQL has one primary, which confirms a write only after a replica has it too.
 
-When its server loses power, Kubernetes first has to notice. A replica is then chosen, and waits until the old primary hasn't renewed its
-lease for 15 seconds.
+When its server loses power, Kubernetes first has to notice. CloudNativePG then starts the failover, and the replica it picks waits until
+the old primary's lease has gone unrenewed for another 15 seconds.
 
 [Timeline of a 60-second outage](failures.md#why-the-database-waits)
 
@@ -81,10 +87,10 @@ lease for 15 seconds.
 
 ## Staff passwords stay in a directory
 
-Two Samba domain controllers hold the staff accounts. Keycloak checks each staff password against them over LDAPS and doesn't store
-it.
+Two Samba domain controllers hold the staff accounts. Keycloak checks each staff password against one of them over LDAPS and doesn't
+store it.
 
-HAProxy checks both controllers twice a second and stops using one that doesn't answer.
+These connections go through HAProxy, which checks both controllers twice a second and stops using one that doesn't answer.
 
 </section>
 
@@ -92,10 +98,12 @@ HAProxy checks both controllers twice a second and stops using one that doesn't 
 
 ## Restoring a deleted database
 
-Replicas repeat a deletion, so getting data back takes an older copy. PostgreSQL and etcd are backed up to a separate machine.
+Replicas don't help when a local account is deleted by mistake, because the deletion reaches them too. Full backups and the archived
+write-ahead log on a separate machine can bring back the state just before it. Staff accounts aren't in these backups.
 
-I deleted all three PostgreSQL instances at once. The restore took 67 to 142 seconds, including a new full backup and a successful login.
-The last 10 to 27 seconds of writes hadn't reached the backup server and were lost.
+I have only tested the loss of everything: all three PostgreSQL instances deleted at once. In four usable tests the restore took 67 to
+142 seconds, including a new full backup and a successful login. The newest row that came back was 10 to 27 seconds older than the last
+one confirmed.
 
 [How the restore works](backups.md#how-the-database-comes-back)
 
@@ -111,16 +119,17 @@ The last 10 to 27 seconds of writes hadn't reached the backup server and were lo
 
 ## Test results { #test-results }
 
-24 runs on the finished, hardened system. Each figure is the longest gap between two successful requests in a run.
+The longest gap between two successful requests, in 24 runs on the hardened lab. Some gap is always there: before the failures, staff
+logins were up to 0.33 seconds apart.
 
-Local logins use an account stored in Keycloak, and staff logins one from the directory.
+The local account is stored in Keycloak, and the staff account in the Samba directory.
 
 [Method and every run](failures.md)
 
 </div>
 <div class="body" markdown>
 
-<p class="key"><span><span class="tape" aria-hidden="true"><i></i></span> Staff logins succeed</span> <span><span class="tape" aria-hidden="true"><i class="no"></i></span> Longest gap</span> <span>Each strip is 80 seconds</span></p>
+<p class="key"><span><span class="tape" aria-hidden="true"><i class="no"></i></span> Largest gap in staff logins, on a scale of 80 seconds</span></p>
 
 <section class="run" data-stop="primary" markdown>
 
@@ -130,7 +139,7 @@ Local logins use an account stored in Keycloak, and staff logins one from the di
 [6 runs](failures.md#primary-off)
 { .gaps }
 
-<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:66"></i><i style="flex-grow:6"></i></div>
+<div class="tape" aria-hidden="true"><i class="no" style="flex-grow:66"></i><b style="flex-grow:14">66&nbsp;s</b></div>
 
 </section>
 
@@ -142,10 +151,10 @@ Local logins use an account stored in Keycloak, and staff logins one from the di
 [7 runs](failures.md#network-cut)
 { .gaps }
 
-The old primary confirmed no write while it was cut off, and all 6,938 writes that were confirmed in these runs were in the database at
-the end.
+The old primary confirmed none of the inserts that began while it was cut off. All 6,938 inserts that were confirmed in these runs were in
+the database at the end.
 
-<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:64"></i><i style="flex-grow:8"></i></div>
+<div class="tape" aria-hidden="true"><i class="no" style="flex-grow:64"></i><b style="flex-grow:16">64&nbsp;s</b></div>
 
 </section>
 
@@ -157,7 +166,7 @@ the end.
 [3 runs](failures.md#balancer-off)
 { .gaps }
 
-<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:2.3"></i><i style="flex-grow:69.7"></i></div>
+<div class="tape" aria-hidden="true"><i class="no" style="flex-grow:2.3"></i><b style="flex-grow:77.7">2.3&nbsp;s</b></div>
 
 </section>
 
@@ -169,7 +178,7 @@ the end.
 [2 runs](failures.md#haproxy-killed)
 { .gaps }
 
-<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:1.6"></i><i style="flex-grow:70.4"></i></div>
+<div class="tape" aria-hidden="true"><i class="no" style="flex-grow:1.6"></i><b style="flex-grow:78.4">1.6&nbsp;s</b></div>
 
 </section>
 
@@ -177,11 +186,11 @@ the end.
 
 ### Server with a PostgreSQL replica powered off
 
-<span>Local logins <b>up to 0.6&nbsp;s</b></span> <span>Staff logins <b>up to 0.7&nbsp;s</b></span> <span>Session refreshes <b>0.7–2.3&nbsp;s</b></span>
+<span>Local logins <b>0.15–0.59&nbsp;s</b></span> <span>Staff logins <b>0.31–0.71&nbsp;s</b></span> <span>Session refreshes <b>0.71–2.3&nbsp;s</b></span>
 [2 runs](failures.md#replica-off)
 { .gaps }
 
-<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:0.7"></i><i style="flex-grow:71.3"></i></div>
+<div class="tape" aria-hidden="true"><i class="no" style="flex-grow:0.71"></i><b style="flex-grow:79.29">0.71&nbsp;s</b></div>
 
 </section>
 
@@ -189,11 +198,11 @@ the end.
 
 ### One directory server powered off
 
-<span>Local logins <b>none</b></span> <span>Staff logins <b>1.2–2.3&nbsp;s</b></span> <span>Session refreshes <b>none</b></span>
+<span>Local logins <b>0.15&nbsp;s</b></span> <span>Staff logins <b>1.2–2.3&nbsp;s</b></span> <span>Session refreshes <b>0.29–0.32&nbsp;s</b></span>
 [3 runs](failures.md#directory-off)
 { .gaps }
 
-<div class="tape" aria-hidden="true"><i style="flex-grow:8"></i><i class="no" style="flex-grow:2.3"></i><i style="flex-grow:69.7"></i></div>
+<div class="tape" aria-hidden="true"><i class="no" style="flex-grow:2.3"></i><b style="flex-grow:77.7">2.3&nbsp;s</b></div>
 
 </section>
 
@@ -201,13 +210,13 @@ the end.
 
 ### Backup server powered off
 
-<span>Local logins <b>none</b></span> <span>Staff logins <b>none</b></span> <span>Session refreshes <b>none</b></span>
+<span>Local logins <b>0.14&nbsp;s</b></span> <span>Staff logins <b>0.32&nbsp;s</b></span> <span>Session refreshes <b>0.32&nbsp;s</b></span>
 [1 run](failures.md#backup-off)
 { .gaps }
 
 New backups wait until it returns.
 
-<div class="tape" aria-hidden="true"><i style="flex-grow:80"></i></div>
+<div class="tape" aria-hidden="true"><i class="no" style="flex-grow:0.32"></i><b style="flex-grow:79.68">0.32&nbsp;s</b></div>
 
 </section>
 
@@ -308,7 +317,7 @@ a connection has been used.
 
 **Cause** One server was restarting when the other tried to send it a change. Samba waits five minutes before it tries again.
 
-**Fix** The retry interval is now 30 seconds.
+**Fix** Samba now tries again after 30 seconds.
 
 </div>
 </details>
